@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Viro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{--bg:#0d0d10;--panel:#16161a;--panel2:#1c1c21;--line:#26262d;--text:#ececef;--mute:#8b8b95;--acc:#F25C19;--acc2:#ff7a3d;--ok:#4cd08a;--warn:#FED800;--err:#ff5a52}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);background:#111114;position:sticky;top:0;z-index:5}
+  header h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.5px}
+  header .v{color:var(--mute);font-size:12px}
+  main{max-width:1180px;margin:0 auto;padding:18px 22px 60px;display:grid;gap:16px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  section h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute);margin:0 0 12px;font-weight:600}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  input[type=text],input[type=number],select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:inherit}
+  input[type=text]{flex:1;min-width:260px}
+  input[type=number]{width:84px}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+  button:hover{border-color:#47505b}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  button.primary:hover{background:var(--acc2)}
+  button:disabled{opacity:.5;cursor:default}
+  .drop{border:1.5px dashed #3a414a;border-radius:8px;padding:14px;text-align:center;color:var(--mute);margin-top:10px}
+  .drop.over{border-color:var(--acc);color:var(--text)}
+  .info{margin-top:10px;color:var(--mute)}
+  .info b{color:var(--text);font-weight:600}
+  .warn{color:var(--warn);margin-top:6px}
+  .err{color:var(--err);margin-top:6px;white-space:pre-wrap}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:900px){.cols{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse}
+  td,th{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{color:var(--mute);font-weight:500;font-size:12px}
+  td.lbl{max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .names{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .names label{display:flex;gap:6px;align-items:center;color:var(--mute)}
+  .names input{width:130px;min-width:0;flex:none}
+  .groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+  .grp{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+  .grp h3{margin:0 0 8px;font-size:13px;font-weight:600}
+  .p{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:6px 0;border-top:1px solid #2a2f36}
+  .p:first-of-type{border-top:none}
+  .p .n{font-size:13px}
+  .p .d{grid-column:1/3;color:var(--mute);font-size:12px}
+  .p input[type=range]{grid-column:1/2;width:100%;accent-color:var(--acc)}
+  .p select{max-width:230px}
+  .chk{display:flex;gap:8px;align-items:center}
+  .chk input{accent-color:#FED800;width:16px;height:16px}
+  .runbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .log{background:#0e1013;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12px/1.5 Consolas,monospace;color:#b9c0c9;max-height:150px;overflow:auto;margin-top:12px;white-space:pre-wrap}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:6px 0 14px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .stat .k{color:var(--mute);font-size:12px}
+  .stat .vv{font-size:20px;font-weight:600;margin-top:2px}
+  .kv{color:var(--mute);font-size:13px;margin:4px 0}
+  .kv b{color:var(--text);font-weight:500}
+  img.tl{width:100%;border-radius:6px;border:1px solid var(--line);background:#fff;margin-top:8px}
+  .edl{max-height:260px;overflow:auto;margin-top:10px}
+  .tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#2b3240;color:#b8c7e6}
+  .hidden{display:none}
+  .hint{color:var(--mute);font-size:12px;margin-top:8px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #556;border-top-color:var(--acc);border-radius:50%;animation:s 0.8s linear infinite;vertical-align:-2px}
+  @keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><h1>Viro<span style="color:var(--acc)">.</span></h1><span class="v" id="ver"></span><span style="flex:1"></span><span class="v">Автомонтаж интервью для Premiere Pro</span></header>
+<main>
+
+<section>
+  <h2>1 · Секвенция из Premiere</h2>
+  <div class="row">
+    <button id="browse">Выбрать XML…</button>
+    <input type="text" id="path" placeholder="или вставьте путь к XML: D:\Проект\Интервью.xml">
+    <button id="loadPath">Открыть</button>
+    <input type="file" id="file" accept=".xml" class="hidden">
+  </div>
+  <div class="drop" id="drop">Перетащите сюда XML-файл (Premiere: File → Export → Final Cut Pro XML…)</div>
+  <div class="row" style="margin-top:10px">
+    <input type="text" id="media" placeholder="Необязательно: папка с медиа, если файлы переехали (поиск по имени)">
+  </div>
+  <div class="info" id="info"></div>
+</section>
+
+<section id="mapSec" class="hidden">
+  <h2>2 · Кто где</h2>
+  <div class="cols">
+    <div>
+      <table><thead><tr><th>Микрофон (дорожка звука)</th><th>Чей голос</th></tr></thead><tbody id="aTbl"></tbody></table>
+      <div class="hint">Черновой звук камер ставьте «не использовать». Если в одном стерео-файле две петлички (L и R) — назначьте каналы разным спикерам.</div>
+    </div>
+    <div>
+      <table><thead><tr><th>Камера (видеодорожка)</th><th>Что снимает</th></tr></thead><tbody id="vTbl"></tbody></table>
+      <div class="hint">Несколько камер на одного спикера — программа будет чередовать ракурсы. Графику и титры — «не трогать».</div>
+    </div>
+  </div>
+  <div class="names" id="names"></div>
+</section>
+
+<section id="setSec" class="hidden">
+  <h2>3 · Настройки</h2>
+  <div class="row" style="margin-bottom:12px">
+    <span>Пресет:</span><select id="preset"></select>
+    <button id="reset">Сбросить к пресету</button>
+  </div>
+  <div class="groups" id="groups"></div>
+</section>
+
+<section id="keySec">
+  <h2>Ключи API (для умного режима)</h2>
+  <div class="row">
+    <input type="text" id="k_elevenlabs" placeholder="ElevenLabs (распознавание речи)">
+    <input type="text" id="k_claude" placeholder="Claude API">
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input type="text" id="k_gemini" placeholder="Gemini API">
+    <input type="text" id="k_ollama_url" placeholder="Ollama: http://127.0.0.1:11434">
+    <button id="saveKeys">Сохранить</button>
+  </div>
+  <div class="hint" id="keyState">Ключи хранятся только на этом компьютере (keys.json в папке программы).</div>
+</section>
+
+<section id="runSec" class="hidden">
+  <h2>4 · Монтаж</h2>
+  <div class="runbar">
+    <button class="primary" id="run">Смонтировать</button>
+    <span id="runState" class="v"></span>
+  </div>
+  <div class="hint">Первый запуск читает звук (зависит от длины записи). Повторные запуски с другими настройками — секунды.</div>
+  <div class="log" id="log"></div>
+</section>
+
+<section id="resSec" class="hidden">
+  <h2>5 · Результат</h2>
+  <div class="stats" id="stats"></div>
+  <div class="row">
+    <a id="dl" href="/api/download"><button class="primary">Скачать XML</button></a>
+    <button id="openFolder">Открыть папку</button>
+    <span class="v" id="outPath"></span>
+  </div>
+  <div class="hint">В Premiere: File → Import → выберите этот XML. Появится новая секвенция с пометкой «Viro».</div>
+  <div id="more"></div>
+  <img class="tl hidden" id="png" alt="timeline">
+  <div class="edl"><table><thead><tr><th>#</th><th>Таймкод</th><th>Длит., с</th><th>Камера</th><th>Тип</th></tr></thead><tbody id="edl"></tbody></table></div>
+</section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const KIND = {punch:"наезд", cont:"после наезда", cover:"перекрытие", speech:"речь", alt:"другой ракурс", reaction:"реакция", wide:"общий (вставка)", overlap:"наложение", silence:"пауза", opening:"открытие", closing:"финал"};
+const META = [
+ {g:"Распознавание речи", items:[
+  {k:"sensitivity_db", n:"Порог речи над шумом, дБ", min:3, max:20, step:0.5, d:"Ниже — ловит тихую речь; выше — игнорирует дыхание, шорохи, кондиционер."},
+  {k:"bleed_margin_db", n:"Защита от голоса соседа, дБ", min:0, max:12, step:0.5, d:"Голос соседа «пролазит» в чужой микрофон. Больше значение — меньше ложных переключений на того, кто молчит."},
+  {k:"smoothing_ms", n:"Сглаживание уровня, мс", min:40, max:400, step:10, d:"Больше — устойчивее к щелчкам и коротким звукам."},
+  {k:"hangover_ms", n:"Удержание между словами, мс", min:0, max:1000, step:50, d:"Короткие паузы внутри фразы не считаются концом речи."},
+ ]},
+ {g:"Логика монтажа", items:[
+  {k:"switch_inertia_s", n:"Инерция переключения, с", min:0.1, max:2, step:0.05, d:"Главный «темп»: больше — спокойнее монтаж и меньше склеек."},
+  {k:"lead_frames", n:"Склейка до начала фразы, кадров", min:0, max:15, step:1, d:"Монтажный приём: перейти на спикера чуть раньше, чем он заговорит."},
+  {k:"ignore_reply_s", n:"Игнорировать реплики короче, с", min:0, max:3, step:0.1, d:"«Ага», «да», смешки не перебивают текущий план."},
+  {k:"min_shot_s", n:"Минимальная длина плана, с", min:0.5, max:8, step:0.1, d:"Короткие ответы продлеваются (слушаем), а не дёргают картинку."},
+  {k:"max_shot_s", n:"Максимальная длина плана, с", min:0, max:60, step:1, d:"Длинный монолог разбивается вставкой. 0 — без ограничений."},
+ ]},
+ {g:"Вставки и разнообразие", items:[
+  {k:"long_shot_action", n:"Чем разбивать длинный план", type:"select", opts:{mix:"Чередовать: ракурс / реакция / общий", alt_angle:"Другой ракурс спикера", wide:"Общий план", reaction:"Реакция слушателя", none:"Ничем"}},
+  {k:"insert_len_s", n:"Длина вставки, с", min:1, max:8, step:0.5, d:"Сколько держим общий план или реакцию внутри монолога."},
+  {k:"reactions", n:"Разрешить реакции слушателя", type:"bool", d:"Только когда слушатель действительно молчит."},
+  {k:"snap_to_pause", n:"Вставки — в паузы речи", type:"bool", d:"Ищет ближайшую паузу, чтобы не резать посреди слова."},
+  {k:"angle_variety", n:"Выбор ракурса (если камер несколько)", type:"select", opts:{alternate:"Чередовать по очереди", random:"Случайно", first:"Всегда первая камера"}},
+  {k:"seed", n:"Вариант случайности", type:"int", d:"Меняйте число, чтобы получить другой вариант при «Случайно»."},
+ ]},
+ {g:"Общий план", items:[
+  {k:"wide_on_overlap", n:"Общий план, когда говорят одновременно", type:"bool"},
+  {k:"overlap_min_s", n:"… если наложение дольше, с", min:0.3, max:5, step:0.1},
+  {k:"wide_on_silence", n:"Общий план на долгих паузах", type:"bool"},
+  {k:"silence_wide_s", n:"… если тишина дольше, с", min:1, max:15, step:0.5},
+  {k:"opening_wide_s", n:"Открыть общим планом, с", min:0, max:15, step:0.5, d:"0 — сразу на спикера."},
+  {k:"closing_wide_s", n:"Закончить общим планом, с", min:0, max:15, step:0.5},
+ ]},
+ {g:"★ Умный режим (v2)", items:[
+  {k:"smart", n:"Включить умный режим", type:"bool", d:"Картинка + смысл речи + эмоции. Первый прогон дольше (анализ видео и распознавание), повторные — из кэша."},
+  {k:"video_analysis", n:"Анализ картинки камер", type:"bool", d:"Расфокус, тряска, пересвет, лицо, закрытые глаза, отвернулся — такой кадр не берём."},
+  {k:"defocus_sens", n:"Чувствительность к расфокусу", min:0, max:1, step:0.05},
+  {k:"shake_sens", n:"Чувствительность к тряске", min:0, max:1, step:0.05},
+  {k:"need_face", n:"На крупном должно быть лицо", type:"bool"},
+  {k:"eyes_closed_cover", n:"Не брать закрытые глаза", type:"bool"},
+  {k:"look_away_cover", n:"Не брать «отвернулся»", type:"bool"},
+  {k:"emotion_reactions", n:"Реакции по мимике слушателя", type:"bool", d:"Улыбнулся, удивился — показываем."},
+  {k:"video_fps", n:"Кадров/с для анализа видео", min:1, max:8, step:0.5, d:"Больше — точнее и медленнее."},
+  {k:"hwaccel", n:"Аппаратное декодирование (NVIDIA и др.)", type:"bool"},
+ ]},
+ {g:"★ Смысл речи (v2)", items:[
+  {k:"speech_analysis", n:"Распознавание и разбор смысла", type:"bool"},
+  {k:"language", n:"Язык речи", type:"select", opts:{tg:"Таджикский", ru:"Русский", en:"Английский", "":"Авто"}},
+  {k:"llm_provider", n:"ИИ для смысла", type:"select", opts:{claude:"Claude API", gemini:"Gemini API", ollama:"Ollama (локально)", none:"Без ИИ (только эвристики)"}},
+  {k:"llm_model", n:"Модель (пусто — по умолчанию)", type:"text"},
+  {k:"hold_key_phrases", n:"Ключевые фразы — держать крупный", type:"bool"},
+  {k:"punch_in", n:"Цифровой наезд на сильных фразах", type:"bool"},
+  {k:"punch_scale", n:"Наезд, %", min:105, max:140, step:1},
+  {k:"laugh_reactions", n:"Шутка/смех → реакция слушателя", type:"bool"},
+  {k:"topic_wide", n:"Смена темы → общий план", type:"bool"},
+  {k:"bad_moments", n:"Неудачные моменты", type:"select", opts:{cover:"Перекрыть другим планом + маркер", marker:"Только маркер", off:"Не отмечать"}, d:"Оговорки, запинки, кашель, «давай ещё раз»."},
+  {k:"highlight_markers", n:"Маркеры «★ сильный момент»", type:"bool", d:"Готовый список кандидатов для рилсов."},
+  {k:"export_srt", n:"Сохранить транскрипт .srt", type:"bool"},
+ ]},
+ {g:"Вывод", items:[
+  {k:"output_mode", n:"Как собрать секвенцию", type:"select", opts:{layers:"Слои + отключённые куски (как AutoCut)", layers_delete:"Слои, лишнее удалено", single:"Всё на одной дорожке"}, d:"«Слои»: камеры остаются на своих дорожках, ненужное отключено — правка ракурса = Shift+E."},
+  {k:"add_markers", n:"Маркеры для проверки", type:"bool", d:"Наложения речи и места, где нужной камеры нет."},
+  {k:"sequence_suffix", n:"Приписка к имени секвенции", type:"text"},
+ ]},
+];
+let PRESETS = {}, DEFAULTS = {}, CUR = {}, DESC = null, polling = null;
+
+async function api(url, body, raw){
+  const opt = body === undefined ? {} : {method:"POST", body: raw ? body : JSON.stringify(body), headers: raw ? raw : {"Content-Type":"application/json"}};
+  const r = await fetch(url, opt); const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText); return j;
+}
+
+function buildSettings(){
+  const box = $("#groups"); box.innerHTML = "";
+  for (const grp of META){
+    const g = document.createElement("div"); g.className = "grp"; g.innerHTML = `<h3>${grp.g}</h3>`;
+    for (const it of grp.items){
+      const p = document.createElement("div"); p.className = "p";
+      const v = CUR[it.k];
+      if (it.type === "bool"){
+        p.innerHTML = `<label class="chk"><input type="checkbox" data-k="${it.k}" ${v ? "checked":""}><span class="n">${it.n}</span></label><span></span>`;
+      } else if (it.type === "select"){
+        p.innerHTML = `<span class="n">${it.n}</span><select data-k="${it.k}">${Object.entries(it.opts).map(([a,b])=>`<option value="${a}" ${a==v?"selected":""}>${b}</option>`).join("")}</select>`;
+      } else if (it.type === "text"){
+        p.innerHTML = `<span class="n">${it.n}</span><input type="text" data-k="${it.k}" value="${v ?? ""}" style="min-width:0;width:160px;flex:none">`;
+      } else if (it.type === "int"){
+        p.innerHTML = `<span class="n">${it.n}</span><input type="number" data-k="${it.k}" value="${v}" step="1">`;
+      } else {
+        p.innerHTML = `<span class="n">${it.n}</span><input type="number" data-k="${it.k}" value="${v}" min="${it.min}" max="${it.max}" step="${it.step}">
+                       <input type="range" data-r="${it.k}" value="${v}" min="${it.min}" max="${it.max}" step="${it.step}"><span></span>`;
+      }
+      if (it.d) p.insertAdjacentHTML("beforeend", `<div class="d">${it.d}</div>`);
+      g.appendChild(p);
+    }
+    box.appendChild(g);
+  }
+  box.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input", () => {
+    const k = el.dataset.k;
+    CUR[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? parseFloat(el.value) : el.value);
+    const r = box.querySelector(`[data-r="${k}"]`); if (r) r.value = el.value;
+  }));
+  box.querySelectorAll("[data-r]").forEach(el => el.addEventListener("input", () => {
+    const k = el.dataset.r; CUR[k] = parseFloat(el.value); box.querySelector(`[data-k="${k}"]`).value = el.value;
+  }));
+}
+
+function applyPreset(name){
+  CUR = Object.assign({}, DEFAULTS, PRESETS[name] || {});
+  buildSettings();
+}
+
+function speakerOptions(sel){
+  let h = `<option value="0" ${sel==0?"selected":""}>— не использовать —</option>`;
+  for (let i=1;i<=6;i++) h += `<option value="${i}" ${sel==i?"selected":""}>Спикер ${i}</option>`;
+  return h;
+}
+function roleOptions(sel){
+  let h = `<option value="ignore" ${sel=="ignore"?"selected":""}>— не трогать —</option><option value="wide" ${sel=="wide"?"selected":""}>Общий план</option>`;
+  for (let i=1;i<=6;i++) h += `<option value="S${i}" ${sel==("S"+i)?"selected":""}>Крупный: Спикер ${i}</option>`;
+  return h;
+}
+
+function renderNames(){
+  const used = new Set();
+  document.querySelectorAll("#aTbl select").forEach(s => { if (+s.value) used.add(+s.value); });
+  const box = $("#names"); const old = {};
+  box.querySelectorAll("input").forEach(i => old[i.dataset.s] = i.value);
+  box.innerHTML = [...used].sort().map(s => `<label>Имя спикера ${s}: <input type="text" data-s="${s}" value="${old[s] ?? (DESC.mapping.names[s] || "Спикер "+s)}"></label>`).join("");
+}
+
+function showProject(d){
+  DESC = d;
+  $("#info").innerHTML = `Секвенция: <b>${d.name}</b> · ${d.fps} к/с · длительность <b>${d.duration}</b> · видеодорожек ${d.video.length}, дорожек звука ${d.audio.length}` +
+    (d.warnings||[]).map(w => `<div class="warn">⚠ ${w}</div>`).join("") + (d.ffmpeg_error ? `<div class="err">✖ ${d.ffmpeg_error}</div>` : "");
+  $("#aTbl").innerHTML = d.audio.map(a => `<tr><td class="lbl" title="${a.label}">${a.label}</td><td><select data-a="${a.id}">${speakerOptions(d.mapping.audio[a.id]||0)}</select></td></tr>`).join("");
+  $("#vTbl").innerHTML = d.video.map(v => `<tr><td class="lbl" title="${v.label}">${v.label}</td><td><select data-v="${v.id}">${roleOptions(d.mapping.video[v.id]||"ignore")}</select></td></tr>`).join("");
+  document.querySelectorAll("#aTbl select").forEach(s => s.addEventListener("change", renderNames));
+  renderNames();
+  if (d.saved_settings){ CUR = Object.assign({}, DEFAULTS, d.saved_settings); buildSettings(); }
+  ["#mapSec","#setSec","#runSec"].forEach(s => $(s).classList.remove("hidden"));
+  $("#resSec").classList.add("hidden");
+}
+
+function collectMapping(){
+  const audio = {}, video = {}, names = {};
+  document.querySelectorAll("#aTbl select").forEach(s => audio[s.dataset.a] = +s.value);
+  document.querySelectorAll("#vTbl select").forEach(s => video[s.dataset.v] = s.value);
+  document.querySelectorAll("#names input").forEach(i => names[i.dataset.s] = i.value);
+  return {audio, video, names};
+}
+
+async function loadByPath(p){
+  $("#info").innerHTML = `<span class="spin"></span> Читаю XML…`;
+  try { showProject(await api("/api/load", {path:p, media_dirs:[$("#media").value.trim()]})); $("#path").value = p; }
+  catch(e){ $("#info").innerHTML = `<div class="err">✖ ${e.message}</div>`; }
+}
+async function upload(file){
+  $("#info").innerHTML = `<span class="spin"></span> Загружаю ${file.name}…`;
+  try { showProject(await api("/api/upload", await file.arrayBuffer(), {"X-Filename": encodeURIComponent(file.name)})); $("#path").value = file.name; }
+  catch(e){ $("#info").innerHTML = `<div class="err">✖ ${e.message}</div>`; }
+}
+
+$("#browse").onclick = async () => {
+  try { const r = await api("/api/browse", {}); if (r.path) return loadByPath(r.path); if (!r.supported) $("#file").click(); }
+  catch(e){ $("#file").click(); }
+};
+$("#file").onchange = e => e.target.files[0] && upload(e.target.files[0]);
+$("#loadPath").onclick = () => $("#path").value.trim() && loadByPath($("#path").value.trim().replace(/^"|"$/g,""));
+const drop = $("#drop");
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.add("over");}));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove("over");}));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+$("#preset").onchange = e => applyPreset(e.target.value);
+$("#reset").onclick = () => applyPreset($("#preset").value);
+$("#openFolder").onclick = () => api("/api/open_folder", {}).catch(()=>{});
+
+$("#run").onclick = async () => {
+  $("#run").disabled = true; $("#runState").innerHTML = `<span class="spin"></span> Работаю…`;
+  try { await api("/api/run", {mapping: collectMapping(), settings: CUR}); poll(); }
+  catch(e){ $("#runState").innerHTML = `<span class="err">✖ ${e.message}</span>`; $("#run").disabled = false; }
+};
+
+function poll(){
+  clearInterval(polling);
+  polling = setInterval(async () => {
+    const st = await api("/api/status");
+    $("#log").textContent = st.log.join("\n"); $("#log").scrollTop = 1e9;
+    if (st.busy) return;
+    clearInterval(polling); $("#run").disabled = false;
+    if (st.error){ $("#runState").innerHTML = `<span class="err">✖ ${st.error}</span>`; return; }
+    $("#runState").innerHTML = `<span style="color:var(--ok)">✔ Готово</span>`;
+    showResult(st);
+  }, 500);
+}
+
+function showResult(st){
+  const r = st.result; $("#resSec").classList.remove("hidden");
+  const stat = (k,v) => `<div class="stat"><div class="k">${k}</div><div class="vv">${v}</div></div>`;
+  $("#stats").innerHTML = stat("Склеек", r.cuts) + stat("Средний план", r.avg_shot_s+" с") + stat("Самый короткий", r.min_shot_s+" с") +
+    stat("Самый длинный", r.max_shot_s+" с") + stat("Маркеров", r.markers) + stat("Время", r.seconds+" с");
+  const fmt = o => Object.entries(o).map(([k,v]) => `<b>${k}</b> ${v}`).join(" · ");
+  $("#more").innerHTML = `<div class="kv">Говорят (с): ${fmt(r.talk_time_s)}</div><div class="kv">На экране (с): ${fmt(r.camera_time_s)}</div>
+    <div class="kv">Типы планов: ${fmt(Object.fromEntries(Object.entries(r.shot_kinds).map(([k,v])=>[KIND[k]||k,v])))}</div>
+    <div class="kv">Пролаз голосов, дБ (чем ниже, тем лучше разделение): ${fmt(r.bleed_db)}</div>`;
+  $("#outPath").textContent = st.out_xml || "";
+  const img = $("#png"); if (st.has_png){ img.src = "/api/png?t=" + Date.now(); img.classList.remove("hidden"); } else img.classList.add("hidden");
+  if (r.smart){
+    const sm = r.smart;
+    let h = `<div class="kv">Умный режим: детектор лиц <b>${sm.face_backend}</b> · реплик <b>${sm.utterances}</b> · язык <b>${sm.language||"—"}</b> · наездов <b>${sm.punch_ins}</b> · брак, с: ${fmt(sm.defects_s)}</div>`;
+    (sm.warnings||[]).forEach(w => h += `<div class="warn">⚠ ${w}</div>`);
+    if (sm.highlights && sm.highlights.length){
+      h += `<div class="kv" style="margin-top:8px"><b>★ Сильные моменты (кандидаты для рилсов)</b></div>` +
+        sm.highlights.map(x => `<div class="kv">${x.tc} · <b>${x.speaker}</b>: ${x.text}${x.note? " — <i>"+x.note+"</i>":""}</div>`).join("");
+    }
+    $("#more").insertAdjacentHTML("beforeend", h);
+  }
+  $("#edl").innerHTML = r.edl.map((e,i) => `<tr><td>${i+1}</td><td>${e.tc}</td><td>${e.dur}</td><td>${e.cam}</td><td><span class="tag">${KIND[e.kind]||e.kind}</span></td></tr>`).join("");
+}
+
+async function loadKeys(){
+  try { const k = await api("/api/keys");
+    const st = [["ElevenLabs",k.elevenlabs],["Claude",k.claude],["Gemini",k.gemini]].map(([n,v]) => `${n}: ${v?"✔":"—"}`).join(" · ");
+    $("#keyState").textContent = "Сохранено: " + st + (k.ollama_url? " · Ollama: "+k.ollama_url : "") + ". Ключи хранятся только на этом компьютере.";
+  } catch(e){}
+}
+$("#saveKeys").onclick = async () => {
+  const d = {}; ["elevenlabs","claude","gemini","ollama_url"].forEach(k => { const v = $("#k_"+k).value.trim(); if (v) d[k] = v; $("#k_"+k).value = ""; });
+  await api("/api/keys", d); loadKeys();
+};
+loadKeys();
+
+(async () => {
+  const p = await api("/api/presets"); PRESETS = p.presets; DEFAULTS = p.defaults; $("#ver").textContent = "v" + p.version;
+  $("#preset").innerHTML = Object.keys(PRESETS).map(n => `<option>${n}</option>`).join("");
+  applyPreset(Object.keys(PRESETS)[0]);
+})();
+</script>
+</body>
+</html>

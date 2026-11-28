@@ -1,0 +1,136 @@
+; Viro — установщик для Windows (NSIS 3, Unicode). Собирается скриптом release/build_release.py
+; makensis -DVERSION=3.1.0 -DSTAGE=<папка с файлами программы> -DOUTFILE=<exe> viro.nsi
+Unicode true
+ManifestDPIAware true
+SetCompressor /SOLID lzma
+
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+
+!ifndef VERSION
+  !define VERSION "0.0.0"
+!endif
+!define APPNAME "Viro"
+!define PUBLISHER "Азия-Плюс — видеостудия"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Viro"
+
+Name "${APPNAME} ${VERSION}"
+OutFile "${OUTFILE}"
+InstallDir "$LOCALAPPDATA\Programs\Viro"
+InstallDirRegKey HKCU "Software\Viro" "InstallDir"
+RequestExecutionLevel user
+BrandingText "Viro ${VERSION} · Азия-Плюс"
+ShowInstDetails show
+ShowUninstDetails show
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=1049 "ProductName" "Viro"
+VIAddVersionKey /LANG=1049 "FileDescription" "Viro — автомонтаж интервью и подкастов для Premiere Pro"
+VIAddVersionKey /LANG=1049 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1049 "CompanyName" "${PUBLISHER}"
+VIAddVersionKey /LANG=1049 "LegalCopyright" "Азия-Плюс"
+
+!define MUI_ICON "viro.ico"
+!define MUI_UNICON "viro.ico"
+!define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TITLE "Установка Viro ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "Viro — автомонтаж мультикам-интервью и подкастов прямо в Premiere Pro: режимы «Звук», «Умный» и «Мультикам».$\r$\n$\r$\nУстановщик сам поставит всё нужное: Python 3.12 и библиотеки, ffmpeg и панель Premiere. Понадобится интернет, займёт 3–10 минут.$\r$\n$\r$\nЕсли Viro уже стоит, установка обновит его. Ключи API сохранятся.$\r$\n$\r$\nЗакройте Premiere Pro перед установкой."
+!define MUI_FINISHPAGE_TITLE "Viro установлен"
+!define MUI_FINISHPAGE_TEXT "Откройте Premiere Pro → Окно → Расширения → Viro.$\r$\n$\r$\nДальше Viro обновляется сам: внизу панели есть кнопка «Проверить обновления»."
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Russian"
+
+!define PS 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer\setup.ps1" -AppDir "$INSTDIR" -Step'
+
+Function CheckPremiere
+  check:
+    nsExec::Exec '${PS} premiere'
+    Pop $0
+    ${If} $0 == 2
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Premiere Pro сейчас открыт. Закройте его и нажмите «Повтор»." IDRETRY check
+      Abort
+    ${EndIf}
+FunctionEnd
+
+Section "Viro" SecMain
+  SetOutPath "$INSTDIR"
+  ; старые файлы программы удаляем, но сохраняем ключи, модели и кэш
+  RMDir /r "$INSTDIR\premiere_panel"
+  RMDir /r "$INSTDIR\installer"
+  Delete "$INSTDIR\*.py"
+  File /r "${STAGE}\*.*"
+
+  Call CheckPremiere
+
+  DetailPrint "Шаг 1 из 4: Python 3.12…"
+  nsExec::ExecToLog '${PS} python'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "Не удалось установить Python 3.12. Проверьте интернет и запустите установщик ещё раз.$\r$\nИли поставьте Python 3.12 вручную с python.org."
+    Abort
+  ${EndIf}
+
+  DetailPrint "Шаг 2 из 4: библиотеки Python (numpy, OpenCV, MediaPipe)…"
+  nsExec::ExecToLog '${PS} deps'
+  Pop $0
+  ${If} $0 == 3
+    DetailPrint "⚠ MediaPipe не установился — умный режим будет работать без анализа лиц."
+  ${ElseIf} $0 != 0
+    MessageBox MB_ICONSTOP "Не удалось установить библиотеки Python. Проверьте интернет и запустите установщик ещё раз."
+    Abort
+  ${EndIf}
+
+  DetailPrint "Шаг 3 из 4: ffmpeg…"
+  nsExec::ExecToLog '${PS} ffmpeg'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONEXCLAMATION "ffmpeg не скачался. Viro установлен, но без ffmpeg работать не будет.$\r$\nЗапустите установщик ещё раз позже."
+  ${EndIf}
+
+  DetailPrint "Шаг 4 из 4: панель Premiere Pro…"
+  nsExec::ExecToLog '${PS} panel'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "Не удалось установить панель в Premiere Pro."
+    Abort
+  ${EndIf}
+
+  ; ярлыки и запись в «Программы и компоненты»
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\Viro"
+  CreateShortcut "$SMPROGRAMS\Viro\Папка Viro.lnk" "$INSTDIR"
+  CreateShortcut "$SMPROGRAMS\Viro\Удалить Viro.lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\Viro" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Viro — автомонтаж для Premiere Pro"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "${PUBLISHER}"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\installer\viro.ico"
+  WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
+  DetailPrint "Готово."
+SectionEnd
+
+Section "Uninstall"
+  nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer\setup.ps1" -AppDir "$INSTDIR" -Step uninstall'
+  Pop $0
+  Delete "$TEMP\viro_keys_backup.json"
+  MessageBox MB_YESNO|MB_ICONQUESTION "Удалить и ключи API (keys.json) и скачанные модели?" IDYES delall
+    ; сохраняем keys.json, остальное удаляем
+    CopyFiles /SILENT "$INSTDIR\keys.json" "$TEMP\viro_keys_backup.json"
+  delall:
+  RMDir /r "$INSTDIR"
+  IfFileExists "$TEMP\viro_keys_backup.json" 0 +3
+    CreateDirectory "$INSTDIR"
+    Rename "$TEMP\viro_keys_backup.json" "$INSTDIR\keys.json"
+  RMDir /r "$SMPROGRAMS\Viro"
+  DeleteRegKey HKCU "${UNINSTKEY}"
+  DeleteRegKey HKCU "Software\Viro"
+SectionEnd

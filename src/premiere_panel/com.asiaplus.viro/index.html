@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Viro</title>
+<style>
+  :root{
+    --bg:#0d0d10; --card:#16161a; --card2:#1c1c21; --line:#26262d; --field:#0f0f13;
+    --text:#ececef; --mute:#8b8b95; --acc:#F25C19; --acc2:#ff7a3d; --yel:#FED800; --ok:#4cd08a; --err:#ff5a52;
+    --mono:"JetBrains Mono",Consolas,"SF Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:12px/1.45 "Segoe UI",Inter,system-ui,-apple-system,sans-serif}
+  .wrap{padding:12px 12px 22px;display:grid;gap:10px}
+  /* шапка */
+  .top{display:flex;align-items:center;gap:8px}
+  .logo{font-size:22px;font-weight:800;letter-spacing:-.5px;line-height:1}
+  .logo i{color:var(--acc);font-style:normal}
+  .chip{font:11px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:3px 9px;
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%;margin-left:auto}
+  /* режимы */
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+  .modes button{background:transparent;border:0;color:var(--mute);padding:8px 4px;border-radius:7px;font:600 12px inherit;font-family:inherit;cursor:pointer}
+  .modes button:hover{color:var(--text)}
+  .modes button.on{background:var(--acc);color:#fff}
+  .desc{color:var(--mute);font-size:11.5px;padding:0 2px}
+  /* карточки */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .ttl{font-size:10.5px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.9px;margin:0 0 6px}
+  .f{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #1f1f25}
+  .f:first-of-type{border-top:0}
+  .f .n{color:var(--text)}
+  .f .h{grid-column:1/3;color:var(--mute);font-size:11px;margin-top:-3px}
+  select,input[type=number],input[type=text],input[type=password]{background:var(--field);color:var(--text);border:1px solid var(--line);
+        border-radius:7px;padding:5px 8px;font:12px inherit;font-family:inherit;outline:none}
+  select:focus,input:focus{border-color:var(--acc)}
+  select{max-width:185px}
+  input[type=number]{width:70px;font-family:var(--mono);text-align:right}
+  /* переключатель */
+  .sw{position:relative;width:34px;height:19px;flex:none}
+  .sw input{opacity:0;width:0;height:0}
+  .sw span{position:absolute;inset:0;background:#2a2a31;border-radius:999px;transition:.15s;cursor:pointer}
+  .sw span:before{content:"";position:absolute;left:3px;top:3px;width:13px;height:13px;border-radius:50%;background:#9a9aa3;transition:.15s}
+  .sw input:checked+span{background:var(--yel)}
+  .sw input:checked+span:before{transform:translateX(15px);background:#111}
+  /* кнопки */
+  button{font-family:inherit}
+  .btn{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer}
+  .btn:hover{border-color:#3a3a44}
+  .btn.y{background:var(--yel);border-color:var(--yel);color:#111;font-weight:700}
+  .go{width:100%;background:var(--acc);border:0;color:#fff;border-radius:10px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;
+      display:flex;align-items:center;justify-content:center;gap:8px}
+  .go:hover{background:var(--acc2)}
+  .go:disabled,.btn:disabled{opacity:.45;cursor:default}
+  .row{display:flex;gap:6px;flex-wrap:wrap}
+  details>summary{cursor:pointer;list-style:none;font-weight:600;display:flex;align-items:center;gap:6px;outline:none}
+  details>summary::-webkit-details-marker{display:none}
+  details>summary:before{content:"›";color:var(--acc);font-size:16px;line-height:1;transition:.15s}
+  details[open]>summary:before{transform:rotate(90deg)}
+  table{width:100%;border-collapse:collapse;margin-top:4px}
+  td{padding:4px 2px;border-bottom:1px solid #1f1f25}
+  td.l{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+  td select{width:100%;max-width:160px}
+  .sub{font-size:10.5px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.8px;margin-top:10px}
+  .log{background:#0a0a0d;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:11px/1.5 var(--mono);color:#a9a9b3;
+       max-height:150px;overflow:auto;white-space:pre-wrap}
+  .res .big{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+  .res .k{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+  .res .k b{display:block;font:700 16px var(--mono);color:var(--text)}
+  .res .k span{color:var(--mute);font-size:10.5px}
+  .ok{color:var(--ok)} .err{color:var(--err);white-space:pre-wrap} .warn{color:var(--yel)}
+  .hint{color:var(--mute);font-size:11px}
+  .grp{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid #1f1f25}
+  .num{font:700 13px var(--mono);color:var(--yel)}
+  .keys input{width:100%;margin-top:6px}
+  .foot{display:flex;gap:6px}
+  .foot .btn{flex:1}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">Viro<i>.</i></div><span class="chip" id="seq">—</span></div>
+
+  <div class="modes" id="modes">
+    <button data-m="sound">Звук</button>
+    <button data-m="smart">Умный</button>
+    <button data-m="mc">Мультикам</button>
+  </div>
+  <div class="desc" id="desc"></div>
+
+  <div class="card"><div class="ttl" id="setTtl">Настройки</div><div id="fields"></div></div>
+
+  <div class="card keys hide" id="keysCard">
+    <details id="keysBox"><summary>Ключи API <span class="hint" id="keyState"></span></summary>
+      <input type="password" id="k_elevenlabs" placeholder="ElevenLabs — распознавание речи">
+      <input type="password" id="k_claude" placeholder="Claude API">
+      <input type="password" id="k_gemini" placeholder="Gemini API">
+      <input type="text" id="k_ollama_url" placeholder="Ollama: http://127.0.0.1:11434">
+      <div class="row" style="margin-top:8px"><button class="btn y" id="saveKeys">Сохранить ключи</button></div>
+      <div class="hint" style="margin-top:6px">Хранятся только на этом компьютере (keys.json в папке Viro).</div>
+    </details>
+  </div>
+
+  <div class="card">
+    <details id="mapBox"><summary>Кто где — дорожки</summary>
+      <div id="map"><div class="hint" style="margin-top:6px">Нажмите «Прочитать дорожки» — назначение подставится само, его можно поправить. Запоминается.</div></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="read">Прочитать дорожки</button></div>
+    </details>
+  </div>
+
+  <button class="go" id="go">▶ <span id="goTxt">Смонтировать</span></button>
+
+  <div class="log" id="log"></div>
+  <div class="card res hide" id="res"></div>
+
+  <div class="foot">
+    <button class="btn" id="full">Все настройки…</button>
+    <button class="btn" id="folder">Папка Viro</button>
+  </div>
+
+  <div class="card upd" id="upd">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <span class="hint">Viro <b id="ver">—</b> <span id="updState"></span></span>
+      <button class="btn" id="updCheck">Проверить обновления</button>
+    </div>
+    <label class="row" style="margin-top:6px;gap:8px;align-items:center;cursor:pointer">
+      <span class="sw"><input type="checkbox" id="updAuto"><span></span></span>
+      <span class="hint">Проверять обновления автоматически</span>
+    </label>
+    <div class="hide" id="updBox" style="margin-top:8px">
+      <div id="updNotes" class="hint" style="white-space:pre-wrap"></div>
+      <button class="go" id="updGo" style="margin-top:8px">⬇ Обновить до <span id="updVer"></span></button>
+    </div>
+  </div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/updater.js"></script>
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var cep = window.__adobe_cep__;
+  function sysPath(type) {
+    var p = decodeURI(cep.getSystemPath(type));
+    return navigator.platform.indexOf("Win") >= 0 ? p.replace("file:///", "") : p.replace("file://", "");
+  }
+  function evalES(code) { return new Promise(function (res) { cep.evalScript(code, res); }); }
+  var req = window.cep_node ? window.cep_node.require : (typeof require !== "undefined" ? require : null);
+  function log(m) { var el = $("#log"); el.textContent += new Date().toTimeString().slice(0, 8) + "  " + m + "\n"; el.scrollTop = 1e9; }
+  if (!cep || !req) { log("Viro работает только внутри Premiere Pro (CEP с Node.js)."); return; }
+
+  var core;
+  try {
+    core = ViroCore.makeCore({ evalES: evalES, req: req, extDir: sysPath("extension"), log: log, storage: localStorage,
+      beforeKeys: function () { if (document.activeElement) document.activeElement.blur(); } });
+  } catch (e) { log("Ошибка запуска: " + e.message); return; }
+
+  var OUT = { layers: "Слои + отключённое (Shift+E)", layers_delete: "Слои, лишнее удалено", single: "Одна дорожка" };
+  var LLM = { claude: "Claude", gemini: "Gemini", ollama: "Ollama (локально)", none: "Без ИИ" };
+  var BAD = { cover: "Перекрыть + маркер", marker: "Только маркер", off: "Не отмечать" };
+  var common = [
+    { k: "min_shot_s", n: "Мин. план, с", t: "num", step: 0.1, ph: "авто" },
+    { k: "max_shot_s", n: "Макс. план, с (0 — нет)", t: "num", step: 1, ph: "авто" },
+    { k: "lead_frames", n: "Склейка до фразы, кадров", t: "num", step: 1, ph: "авто" }
+  ];
+  var MODES = {
+    sound: { desc: "Классика: камеры переключаются по тому, кто говорит. Получается новая секвенция, каждая камера на своей дорожке.",
+      go: "Смонтировать", fields: [
+        { k: "preset", n: "Темп", t: "sel", opts: ViroCore.SOUND_PRESETS, def: ViroCore.SOUND_PRESETS[0] },
+        { k: "output_mode", n: "Сборка", t: "sel", opts: OUT, def: "layers" }].concat(common).concat([
+        { k: "add_markers", n: "Маркеры для проверки", t: "bool", def: true }]) },
+    smart: { desc: "Звук + картинка + смысл речи (таджикский): брак кадра, эмоции, реакции, ключевые фразы, оговорки, наезды.",
+      go: "Смонтировать умно", keys: true, fields: [
+        { k: "llm_provider", n: "ИИ для смысла", t: "sel", opts: LLM, def: "claude" },
+        { k: "output_mode", n: "Сборка", t: "sel", opts: OUT, def: "layers" }].concat(common).concat([
+        { k: "video_analysis", n: "Брак картинки (фокус, тряска, глаза)", t: "bool", def: true },
+        { k: "emotion_reactions", n: "Реакции по мимике", t: "bool", def: true },
+        { k: "punch_in", n: "Наезд на сильных фразах", t: "bool", def: true },
+        { k: "bad_moments", n: "Неудачные моменты", t: "sel", opts: BAD, def: "cover" },
+        { k: "highlight_markers", n: "Маркеры ★ сильных моментов", t: "bool", def: true },
+        { k: "export_srt", n: "Субтитры .srt", t: "bool", def: true }]) },
+    mc: { desc: "Как вы монтируете руками: режет зелёный мультикам-клип и выбирает ракурсы. Всё правится в мультикамерном мониторе.",
+      go: "Смонтировать мультикам", keys: "smartOnly", fields: [
+        { k: "analysis", n: "Анализ", t: "sel", opts: { sound: "По звуку", smart: "Умный (картинка + смысл)" }, def: "sound" },
+        { k: "llm_provider", n: "ИИ для смысла", t: "sel", opts: LLM, def: "claude", when: "smart" },
+        { k: "preset", n: "Темп", t: "sel", opts: ViroCore.SOUND_PRESETS, def: ViroCore.SOUND_PRESETS[0] }].concat(common).concat([
+        { k: "bad_moments", n: "Неудачные моменты", t: "sel", opts: { marker: "Только маркер", off: "Не отмечать" }, def: "marker", when: "smart" },
+        { k: "add_markers", n: "Маркеры на таймлайне", t: "bool", def: true },
+        { k: "autoSwitch", n: "Переключать ракурсы автоматически", t: "bool", def: true,
+          h: "Viro сам нажмёт цифры 1–9. Не трогайте мышь и клавиатуру, пока идёт работа." },
+        { k: "backup", n: "Сначала копия секвенции", t: "bool", def: true },
+        { k: "focusKey", n: "Фокус таймлайна перед цифрой", t: "sel", opts: { "+3": "Shift+3", "": "не нажимать" }, def: "+3" }]) }
+  };
+
+  var mode = localStorage.getItem("viro_mode") || "sound";
+  function vals(m) {
+    var v = {};
+    try { v = JSON.parse(localStorage.getItem("viro_set_" + m) || "{}"); } catch (e) {}
+    MODES[m].fields.forEach(function (f) { if (v[f.k] === undefined && f.def !== undefined) v[f.k] = f.def; });
+    return v;
+  }
+  function store(m, v) { localStorage.setItem("viro_set_" + m, JSON.stringify(v)); }
+
+  function render() {
+    document.querySelectorAll("#modes button").forEach(function (b) { b.classList.toggle("on", b.dataset.m === mode); });
+    var M = MODES[mode], v = vals(mode);
+    $("#desc").textContent = M.desc;
+    $("#goTxt").textContent = M.go;
+    var h = "";
+    M.fields.forEach(function (f) {
+      var hidden = f.when && v.analysis !== f.when;
+      var ctl;
+      if (f.t === "bool") ctl = '<label class="sw"><input type="checkbox" data-k="' + f.k + '"' + (v[f.k] ? " checked" : "") + '><span></span></label>';
+      else if (f.t === "sel") {
+        var o = Array.isArray(f.opts) ? f.opts.reduce(function (a, x) { a[x] = x; return a; }, {}) : f.opts;
+        ctl = '<select data-k="' + f.k + '">' + Object.keys(o).map(function (k) {
+          return '<option value="' + k + '"' + (String(v[f.k]) === k ? " selected" : "") + ">" + o[k] + "</option>"; }).join("") + "</select>";
+      } else ctl = '<input type="number" data-k="' + f.k + '" step="' + f.step + '" placeholder="' + (f.ph || "") + '" value="' + (v[f.k] === undefined || v[f.k] === null ? "" : v[f.k]) + '">';
+      h += '<div class="f' + (hidden ? " hide" : "") + '"><span class="n">' + f.n + "</span>" + ctl + (f.h ? '<div class="h">' + f.h + "</div>" : "") + "</div>";
+    });
+    $("#fields").innerHTML = h;
+    $("#fields").querySelectorAll("[data-k]").forEach(function (el) {
+      el.addEventListener("change", function () {
+        var vv = vals(mode), k = el.dataset.k;
+        vv[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? null : parseFloat(el.value)) : el.value);
+        store(mode, vv);
+        if (k === "analysis") render();
+      });
+    });
+    var showKeys = M.keys === true || (M.keys === "smartOnly" && v.analysis === "smart");
+    $("#keysCard").classList.toggle("hide", !showKeys);
+    if (showKeys) keyState();
+  }
+  function resetMap() {
+    core.state.src = null; core.state.desc = null; core.state.mode = null;
+    $("#map").innerHTML = '<div class="hint" style="margin-top:6px">Нажмите «Прочитать дорожки» — назначение подставится само, его можно поправить. Запоминается.</div>';
+  }
+  document.querySelectorAll("#modes button").forEach(function (b) {
+    b.onclick = function () { var was = mode; mode = b.dataset.m; localStorage.setItem("viro_mode", mode);
+      if ((was === "mc") !== (mode === "mc")) resetMap(); render(); };
+  });
+
+  function buildOpts() {
+    var v = vals(mode), s = {};
+    ["min_shot_s", "max_shot_s", "lead_frames"].forEach(function (k) { if (v[k] !== null && v[k] !== undefined && v[k] !== "") s[k] = v[k]; });
+    var o = { mode: mode, mapping: collectMap() };
+    if (mode === "sound") { o.preset = v.preset; s.output_mode = v.output_mode; s.add_markers = v.add_markers; s.smart = false; }
+    if (mode === "smart") {
+      o.preset = ViroCore.SMART_PRESET; s.smart = true;
+      ["llm_provider", "output_mode", "video_analysis", "emotion_reactions", "punch_in", "bad_moments", "highlight_markers", "export_srt"]
+        .forEach(function (k) { s[k] = v[k]; });
+    }
+    if (mode === "mc") {
+      o.preset = v.preset; s.smart = v.analysis === "smart"; s.add_markers = true;
+      if (s.smart) { s.llm_provider = v.llm_provider; s.bad_moments = v.bad_moments; s.punch_in = false; s.export_srt = true; }
+      o.autoSwitch = v.autoSwitch; o.backup = v.backup; o.focusKey = v.focusKey; o.markers = v.add_markers;
+    }
+    o.settings = s;
+    return o;
+  }
+
+  // ---- ключи
+  function keyState() {
+    var k = core.loadKeys();
+    $("#keyState").textContent = "· ElevenLabs " + (k.elevenlabs ? "✔" : "—") + " · Claude " + (k.claude ? "✔" : "—") + " · Gemini " + (k.gemini ? "✔" : "—");
+  }
+  $("#saveKeys").onclick = function () {
+    var d = {};
+    ["elevenlabs", "claude", "gemini", "ollama_url"].forEach(function (n) { var el = $("#k_" + n); if (el.value.trim()) d[n] = el.value.trim(); el.value = ""; });
+    try { core.saveKeys(d); keyState(); log("Ключи сохранены."); } catch (e) { log("✖ " + e.message); }
+  };
+
+  // ---- дорожки
+  function spkOpts(sel) {
+    var h = '<option value="0"' + (sel == 0 ? " selected" : "") + ">— не использовать —</option>";
+    for (var i = 1; i <= 6; i++) h += '<option value="' + i + '"' + (sel == i ? " selected" : "") + ">Спикер " + i + "</option>";
+    return h;
+  }
+  function roleOpts(sel) {
+    var h = '<option value="ignore"' + (sel == "ignore" ? " selected" : "") + '>— не трогать —</option><option value="wide"' + (sel == "wide" ? " selected" : "") + ">Общий план</option>";
+    for (var i = 1; i <= 6; i++) h += '<option value="S' + i + '"' + (sel == "S" + i ? " selected" : "") + ">Крупный: Спикер " + i + "</option>";
+    return h;
+  }
+  function renderMap(d) {
+    var m = d.mapping;
+    var h = '<div class="sub">Микрофоны</div><table>' + d.audio.map(function (a) {
+      return '<tr><td class="l" title="' + a.label + '">' + a.label + '</td><td><select data-a="' + a.id + '">' + spkOpts(m.audio[a.id] || 0) + "</select></td></tr>";
+    }).join("") + '</table><div class="sub">Камеры' + (mode === "mc" ? " (номер = ракурс)" : "") + '</div><table>' + d.video.map(function (v) {
+      return '<tr><td class="l" title="' + v.label + '">' + v.label + '</td><td><select data-v="' + v.id + '">' + roleOpts(m.video[v.id] || "ignore") + "</select></td></tr>";
+    }).join("") + "</table>";
+    (d.warnings || []).forEach(function (w) { h += '<div class="warn">⚠ ' + w + "</div>"; });
+    $("#map").innerHTML = h;
+    $("#mapBox").open = true;
+  }
+  function collectMap() {
+    if (!core.state.desc) return null;
+    var m = { audio: {}, video: {}, names: core.state.desc.mapping.names || {} }, any = false;
+    document.querySelectorAll("#map select[data-a]").forEach(function (s) { m.audio[s.dataset.a] = +s.value; any = true; });
+    document.querySelectorAll("#map select[data-v]").forEach(function (s) { m.video[s.dataset.v] = s.value; });
+    return any ? m : null;
+  }
+  function busy(b) { ["#go", "#read"].forEach(function (s) { $(s).disabled = b; }); }
+
+  $("#read").onclick = function () {
+    busy(true);
+    core.readSequence(mode === "mc" ? "mc" : mode).then(function (d) { renderMap(d); log("Дорожки прочитаны — проверьте назначение."); })
+      .catch(function (e) { log("✖ " + e.message); }).then(function () { busy(false); });
+  };
+
+  function fmt(o) { return Object.keys(o || {}).map(function (k) { return k + " <b>" + o[k] + "</b>"; }).join(" · "); }
+
+  $("#go").onclick = function () {
+    busy(true); $("#res").classList.add("hide");
+    var o = buildOpts();
+    if (o.mode === "mc" && o.autoSwitch) log("Не трогайте мышь и клавиатуру до конца работы…");
+    core.autocut(o).then(function (r) {
+      var h = '<div class="ok">✔ Готово' + (r.opened ? " — «" + r.opened + "»" : "") + "</div>" +
+        '<div class="big"><div class="k"><b>' + r.cuts + '</b><span>склеек</span></div><div class="k"><b>' + r.avg_shot_s +
+        '</b><span>средний план, с</span></div><div class="k"><b>' + r.markers + "</b><span>маркеров</span></div></div>" +
+        '<div class="hint">Говорят, с: ' + fmt(r.talk_time_s) + "</div>";
+      if (r.smart) {
+        h += '<div class="hint">★ сильных моментов <b>' + r.smart.highlights.length + "</b> · наездов <b>" + r.smart.punch_ins + "</b> · реплик <b>" + r.smart.utterances + "</b></div>";
+        (r.smart.warnings || []).forEach(function (w) { h += '<div class="warn">⚠ ' + w + "</div>"; });
+      }
+      if (o.mode === "mc") {
+        h += '<div class="sub">Ракурсы' + (o.autoSwitch ? " — если какой-то не переключился:" : " — выделите и нажмите цифру:") + "</div>";
+        Object.keys(r.groups).sort().forEach(function (cam) {
+          h += '<div class="grp"><span>Камера <span class="num">' + cam + "</span> · кусков " + r.groups[cam].length +
+               '</span><button class="btn" data-cam="' + cam + '">Выделить</button></div>';
+        });
+        h += '<div class="hint">После «Выделить» щёлкните по таймлайну и нажмите цифру камеры. Маркеры: ★ сильный момент, ✂ неудачный, ⚠ брак камеры.</div>';
+      } else {
+        h += '<div class="hint">Сменить ракурс: выделить кусок → Shift+E. Маркеры: ★ сильный момент, ✂ неудачный, ⚠ брак камеры.</div>';
+      }
+      $("#res").innerHTML = h; $("#res").classList.remove("hide");
+      $("#res").querySelectorAll("[data-cam]").forEach(function (b) {
+        b.onclick = function () {
+          core.selectGroup(r.track, r.groups[b.dataset.cam], r.frame).then(function (s) {
+            log("Выделено кусков: " + s.selected + " — щёлкните по таймлайну и нажмите «" + b.dataset.cam + "»"); });
+        };
+      });
+    }).catch(function (e) { log("✖ " + e.message); }).then(function () { busy(false); });
+  };
+
+  $("#full").onclick = function () {
+    try { core.openFullSettings(function (u) {
+      if (window.cep && cep.util && cep.util.openURLInDefaultBrowser) cep.util.openURLInDefaultBrowser(u);
+      else req("child_process").spawn(req("os").platform() === "win32" ? "explorer" : "open", [u], { detached: true, stdio: "ignore" }).unref();
+    }); log("Открываю полную панель настроек в браузере…"); } catch (e) { log("✖ " + e.message); }
+  };
+  $("#folder").onclick = function () {
+    evalES("vi_info()").then(function (r) {
+      var dir = core.workDir(JSON.parse(r)), os = req("os");
+      req("child_process").spawn(os.platform() === "win32" ? "explorer" : "open", [dir], { detached: true, stdio: "ignore" }).unref();
+    });
+  };
+
+  function refreshSeq() {
+    evalES("vi_info()").then(function (r) { try { var j = JSON.parse(r); $("#seq").textContent = j.ok ? j.name : "нет секвенции"; } catch (e) {} });
+  }
+  refreshSeq(); setInterval(refreshSeq, 4000);
+  render();
+
+  // ---------- обновления
+  // свежий host.jsx после обновления подхватываем без перезапуска Premiere
+  try { var hj = sysPath("extension") + "/jsx/host.jsx"; evalES('$.evalFile(' + JSON.stringify(hj) + ')'); } catch (e) {}
+  var upd = null, updInfo = null;
+  if (core.cfg.toolDir) upd = ViroUpdater.makeUpdater({ req: req, toolDir: core.cfg.toolDir, extDir: sysPath("extension"), python: core.cfg.python, log: log });
+  if (upd) $("#ver").textContent = upd.localVersion();
+  function showUpd(info, quiet) {
+    updInfo = info;
+    if (info.available) {
+      $("#updState").textContent = "· есть новая версия";
+      $("#updState").style.color = "var(--yel)";
+      $("#updVer").textContent = info.latest;
+      $("#updNotes").textContent = (info.manifest.notes || "").trim();
+      $("#updBox").classList.remove("hide");
+      if (quiet) log("Доступна новая версия Viro " + info.latest + " — кнопка «Обновить» внизу панели.");
+    } else {
+      $("#updState").textContent = "· последняя версия";
+      $("#updState").style.color = "";
+      $("#updBox").classList.add("hide");
+      if (!quiet) log("У вас последняя версия Viro (" + info.current + ").");
+    }
+  }
+  function checkUpd(quiet) {
+    if (!upd) { if (!quiet) log("✖ Viro не установлен до конца — запустите установщик."); return; }
+    if (!upd.manifestUrl()) { if (!quiet) log("✖ Источник обновлений не настроен."); return; }
+    $("#updCheck").disabled = true;
+    upd.check().then(function (i) {
+      try { localStorage.setItem("viro_upd_last", String(Date.now())); } catch (e) {}
+      showUpd(i, quiet);
+    }, function (e) { if (!quiet) log("✖ " + e.message); })
+      .then(function () { $("#updCheck").disabled = false; });
+  }
+  $("#updCheck").onclick = function () { checkUpd(false); };
+  $("#updGo").onclick = function () {
+    if (!updInfo) return;
+    $("#updGo").disabled = true; $("#updCheck").disabled = true;
+    upd.apply(updInfo).then(function (v) {
+      log("Перезагружаю панель…");
+      setTimeout(function () { window.location.reload(); }, 1500);
+    }, function (e) {
+      log("✖ Обновление не удалось: " + e.message);
+      $("#updGo").disabled = false; $("#updCheck").disabled = false;
+    });
+  };
+  // автопроверка: при открытии панели, не чаще раза в 6 часов; можно выключить
+  var autoOn = true;
+  try { autoOn = localStorage.getItem("viro_upd_auto") !== "0"; } catch (e) {}
+  $("#updAuto").checked = autoOn;
+  $("#updAuto").onchange = function () {
+    try { localStorage.setItem("viro_upd_auto", this.checked ? "1" : "0"); } catch (e) {}
+    log(this.checked ? "Автопроверка обновлений включена." : "Автопроверка обновлений выключена — проверяйте кнопкой.");
+  };
+  try {
+    var last = +(localStorage.getItem("viro_upd_last") || 0);
+    if (autoOn && Date.now() - last > 6 * 3600 * 1000) setTimeout(function () { checkUpd(true); }, 3000);
+  } catch (e) {}
+
+  if (!core.cfg.toolDir) log("⚠ Путь к программе не настроен — запустите установщик Viro");
+  else log("Viro готов. Python: " + core.cfg.python);
+})();
+</script>
+</body>
+</html>

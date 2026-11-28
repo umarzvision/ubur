@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""Сборка релиза Viro.
+
+    python3 release/build_release.py --repo OWNER/viro [--notes "что нового"]
+
+Делает в папке dist/ (её содержимое — это и есть репозиторий обновлений на GitHub):
+    latest.json                         ← его читает кнопка «Проверить обновления»
+    Viro_Setup.exe                      ← установщик последней версии (постоянная ссылка)
+    releases/Viro_Setup_<v>.exe
+    releases/Viro_update_<v>.zip        ← архив для обновления изнутри панели
+Версия берётся из version.json и прописывается в autocut_core.py и manifest.xml.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PANEL = os.path.join(ROOT, "premiere_panel", "com.asiaplus.viro")
+SKIP_DIRS = {"__pycache__", ".viro_cache", "models", "release", "output", ".git"}
+SKIP_FILES = {"keys.json", "install_state.json", "update_local.json", "last_settings.json", "install_viro.bat"}
+
+
+def sync_version(v: str) -> None:
+    p = os.path.join(ROOT, "autocut_core.py")
+    s = open(p, encoding="utf-8").read()
+    s = re.sub(r'^VERSION = "[^"]*"', f'VERSION = "{v}"', s, count=1, flags=re.M)
+    open(p, "w", encoding="utf-8").write(s)
+    p = os.path.join(PANEL, "CSXS", "manifest.xml")
+    s = open(p, encoding="utf-8").read()
+    s = re.sub(r'ExtensionBundleVersion="[^"]*"', f'ExtensionBundleVersion="{v}"', s)
+    s = re.sub(r'(<Extension Id="com\.asiaplus\.viro\.panel" Version=")[^"]*"', rf'\g<1>{v}"', s)
+    open(p, "w", encoding="utf-8").write(s)
+
+
+def stage(dst: str) -> None:
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    for base, dirs, files in os.walk(ROOT):
+        rel = os.path.relpath(base, ROOT)
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (rel == "." and d in ("dist", "build"))]
+        # ffmpeg-бинарники не возим: установщик ставит свои
+        if rel.startswith("ffmpeg"):
+            continue
+        for f in files:
+            if f in SKIP_FILES or f.endswith(".pyc"):
+                continue
+            out = os.path.join(dst, rel, f)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            shutil.copy2(os.path.join(base, f), out)
+
+
+def make_zip(app_dir: str, zip_path: str) -> None:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for base, _, files in os.walk(app_dir):
+            for f in files:
+                full = os.path.join(base, f)
+                rel = os.path.relpath(full, app_dir).replace(os.sep, "/")
+                z.write(full, "app/" + rel)
+                if rel.startswith("premiere_panel/com.asiaplus.viro/"):
+                    z.write(full, "panel/" + rel[len("premiere_panel/"):])
+
+
+def sha256(p: str) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", required=True, help="владелец/репозиторий на GitHub, например asiaplus/viro")
+    ap.add_argument("--branch", default="main")
+    ap.add_argument("--notes", default="")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "dist"))
+    ap.add_argument("--no-exe", action="store_true")
+    a = ap.parse_args()
+
+    v = json.load(open(os.path.join(ROOT, "version.json"), encoding="utf-8"))["version"]
+    raw = f"https://raw.githubusercontent.com/{a.repo}/{a.branch}"
+    # куда смотрит кнопка «Проверить обновления»
+    json.dump({"manifest": raw + "/latest.json"}, open(os.path.join(ROOT, "update.json"), "w", encoding="utf-8"))
+    sync_version(v)
+
+    build = os.path.join(os.path.dirname(ROOT), "build", "stage")
+    stage(build)
+    rel_dir = os.path.join(a.out, "releases")
+    os.makedirs(rel_dir, exist_ok=True)
+
+    zp = os.path.join(rel_dir, f"Viro_update_{v}.zip")
+    make_zip(build, zp)
+    print("update:", zp, os.path.getsize(zp) // 1024, "KB")
+
+    exe = os.path.join(rel_dir, f"Viro_Setup_{v}.exe")
+    if not a.no_exe:
+        subprocess.run(["makensis", "-V2", f"-DVERSION={v}", f"-DSTAGE={build}", f"-DOUTFILE={exe}",
+                        os.path.join(ROOT, "installer", "viro.nsi")], check=True)
+        shutil.copy2(exe, os.path.join(a.out, "Viro_Setup.exe"))
+        print("setup:", exe, os.path.getsize(exe) // 1024, "KB")
+
+    latest = {
+        "version": v,
+        "url": f"{raw}/releases/Viro_update_{v}.zip",
+        "sha256": sha256(zp),
+        "setup": f"https://github.com/{a.repo}/raw/{a.branch}/Viro_Setup.exe",
+        "notes": a.notes,
+    }
+    json.dump(latest, open(os.path.join(a.out, "latest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("latest.json:", latest["version"], latest["sha256"][:12])
+
+
+if __name__ == "__main__":
+    main()

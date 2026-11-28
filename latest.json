@@ -1,0 +1,7 @@
+{
+ "version": "3.1.0",
+ "url": "https://raw.githubusercontent.com/asiaplustj-del/viro/main/releases/Viro_update_3.1.0.zip",
+ "sha256": "3b6688364f13e62396df494e7bc1f881a9408a8e583fa3583fa1de2880f30c81",
+ "setup": "https://github.com/asiaplustj-del/viro/raw/main/Viro_Setup.exe",
+ "notes": "Установщик Viro_Setup.exe и обновления из облака прямо в панели."
+}
