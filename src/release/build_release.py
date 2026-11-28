@@ -67,6 +67,61 @@ def make_zip(app_dir: str, zip_path: str) -> None:
                     z.write(full, "panel/" + rel[len("premiere_panel/"):])
 
 
+MAC_README = """Viro — установка на Mac
+
+1. Дважды щёлкните «Viro Installer».
+2. Если macOS пишет, что не может проверить разработчика:
+   Системные настройки → Конфиденциальность и безопасность →
+   внизу «Viro Installer» → «Всё равно открыть». Это нужно один раз.
+3. Нажмите «Установить» и дождитесь окна «Viro установлен» (3–10 минут).
+4. Откройте Premiere Pro → Окно → Расширения → Viro.
+
+Дальше Viro обновляется сам: кнопка «Проверить обновления» внизу панели.
+Журнал установки: ~/Library/Logs/Viro-install.log
+"""
+
+
+def make_dmg(stage_dir: str, v: str, out: str) -> None:
+    from PIL import Image
+    root = os.path.join(os.path.dirname(stage_dir), "dmg")
+    if os.path.exists(root):
+        shutil.rmtree(root)
+    app = os.path.join(root, "Viro Installer.app", "Contents")
+    os.makedirs(os.path.join(app, "MacOS"))
+    os.makedirs(os.path.join(app, "Resources"))
+    shutil.copy2(os.path.join(ROOT, "installer", "mac", "install.sh"), os.path.join(app, "MacOS", "install"))
+    shutil.copytree(stage_dir, os.path.join(app, "Resources", "Viro"))
+    ico = Image.open(os.path.join(ROOT, "installer", "viro.ico"))
+    ico.size = max(ico.ico.sizes())
+    ico.load()
+    ico.convert("RGBA").resize((512, 512), Image.LANCZOS).save(os.path.join(app, "Resources", "viro.icns"))
+    plist = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>CFBundleName</key><string>Viro Installer</string>
+ <key>CFBundleDisplayName</key><string>Viro Installer</string>
+ <key>CFBundleIdentifier</key><string>com.asiaplus.viro.installer</string>
+ <key>CFBundleVersion</key><string>{v}</string>
+ <key>CFBundleShortVersionString</key><string>{v}</string>
+ <key>CFBundleExecutable</key><string>install</string>
+ <key>CFBundleIconFile</key><string>viro</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>LSMinimumSystemVersion</key><string>11.0</string>
+ <key>NSAppleEventsUsageDescription</key><string>Viro показывает окна установки.</string>
+</dict></plist>
+"""
+    open(os.path.join(app, "Info.plist"), "w", encoding="utf-8").write(plist)
+    open(os.path.join(root, "Как установить.txt"), "w", encoding="utf-8").write(MAC_README)
+    for base, dirs, files in os.walk(root):
+        for d in dirs:
+            os.chmod(os.path.join(base, d), 0o755)
+        for f in files:
+            fp = os.path.join(base, f)
+            os.chmod(fp, 0o755 if (f in ("install",) or f.endswith((".command", ".sh"))) else 0o644)
+    subprocess.run(["genisoimage", "-quiet", "-V", "Viro", "-R", "-J", "-joliet-long", "-input-charset", "utf-8",
+                    "-o", out, root], check=True)
+
+
 def sha256(p: str) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -83,6 +138,7 @@ def main() -> None:
     ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "dist"))
     ap.add_argument("--no-exe", action="store_true")
     a = ap.parse_args()
+    a.out = os.path.abspath(a.out)
 
     v = json.load(open(os.path.join(ROOT, "version.json"), encoding="utf-8"))["version"]
     raw = f"https://raw.githubusercontent.com/{a.repo}/{a.branch}"
@@ -90,7 +146,7 @@ def main() -> None:
     json.dump({"manifest": raw + "/latest.json"}, open(os.path.join(ROOT, "update.json"), "w", encoding="utf-8"))
     sync_version(v)
 
-    build = os.path.join(os.path.dirname(ROOT), "build", "stage")
+    build = os.path.join(os.path.expanduser("~"), ".viro_build", "stage")
     stage(build)
     rel_dir = os.path.join(a.out, "releases")
     os.makedirs(rel_dir, exist_ok=True)
@@ -106,11 +162,17 @@ def main() -> None:
         shutil.copy2(exe, os.path.join(a.out, "Viro_Setup.exe"))
         print("setup:", exe, os.path.getsize(exe) // 1024, "KB")
 
+    dmg = os.path.join(rel_dir, f"Viro_{v}.dmg")
+    make_dmg(build, v, dmg)
+    shutil.copy2(dmg, os.path.join(a.out, "Viro.dmg"))
+    print("dmg:", dmg, os.path.getsize(dmg) // 1024, "KB")
+
     latest = {
         "version": v,
         "url": f"{raw}/releases/Viro_update_{v}.zip",
         "sha256": sha256(zp),
         "setup": f"https://github.com/{a.repo}/raw/{a.branch}/Viro_Setup.exe",
+        "dmg": f"https://github.com/{a.repo}/raw/{a.branch}/Viro.dmg",
         "notes": a.notes,
     }
     json.dump(latest, open(os.path.join(a.out, "latest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

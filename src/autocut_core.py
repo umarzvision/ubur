@@ -32,7 +32,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-VERSION = "3.1.0"
+VERSION = "3.1.1"
 
 AN_RATE = 50                 # кадров анализа в секунду (шаг 20 мс)
 SR = 8000                    # частота декодирования для анализа речи

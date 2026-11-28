@@ -1,7 +1,8 @@
 {
- "version": "3.1.0",
- "url": "https://raw.githubusercontent.com/asiaplustj-del/viro/main/releases/Viro_update_3.1.0.zip",
- "sha256": "3b6688364f13e62396df494e7bc1f881a9408a8e583fa3583fa1de2880f30c81",
+ "version": "3.1.1",
+ "url": "https://raw.githubusercontent.com/asiaplustj-del/viro/main/releases/Viro_update_3.1.1.zip",
+ "sha256": "784a679e7e2a5f3d35c7065b330a3ac6a16c7831aba4f671c5d39c0f34dde2c9",
  "setup": "https://github.com/asiaplustj-del/viro/raw/main/Viro_Setup.exe",
- "notes": "Установщик Viro_Setup.exe и обновления из облака прямо в панели."
+ "dmg": "https://github.com/asiaplustj-del/viro/raw/main/Viro.dmg",
+ "notes": "Установщик для Mac: Viro.dmg. Установка на Mac сама ставит Python 3.12, если его нет."
 }
