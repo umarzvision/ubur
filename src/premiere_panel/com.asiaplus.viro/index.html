@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Viro</title>
+<title>uBur</title>
 <style>
   :root{
     --bg:#0d0d10; --card:#16161a; --card2:#1c1c21; --line:#26262d; --field:#0f0f13;
@@ -15,7 +15,7 @@
   /* шапка */
   .top{display:flex;align-items:center;gap:8px}
   .logo{font-size:22px;font-weight:800;letter-spacing:-.5px;line-height:1}
-  .logo i{color:var(--acc);font-style:normal}
+  .logo i{color:var(--yel);font-style:normal}
   .chip{font:11px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:3px 9px;
         white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%;margin-left:auto}
   /* режимы */
@@ -80,7 +80,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><div class="logo">Viro<i>.</i></div><span class="chip" id="seq">—</span></div>
+  <div class="top"><div class="logo"><i>u</i>Bur</div><span class="chip" id="seq">—</span></div>
 
   <div class="modes" id="modes">
     <button data-m="sound">Звук</button>
@@ -98,7 +98,7 @@
       <input type="password" id="k_gemini" placeholder="Gemini API">
       <input type="text" id="k_ollama_url" placeholder="Ollama: http://127.0.0.1:11434">
       <div class="row" style="margin-top:8px"><button class="btn y" id="saveKeys">Сохранить ключи</button></div>
-      <div class="hint" style="margin-top:6px">Хранятся только на этом компьютере (keys.json в папке Viro).</div>
+      <div class="hint" style="margin-top:6px">Хранятся только на этом компьютере (keys.json в папке программы).</div>
     </details>
   </div>
 
@@ -116,12 +116,12 @@
 
   <div class="foot">
     <button class="btn" id="full">Все настройки…</button>
-    <button class="btn" id="folder">Папка Viro</button>
+    <button class="btn" id="folder">Папка программы</button>
   </div>
 
   <div class="card upd" id="upd">
     <div class="row" style="justify-content:space-between;align-items:center">
-      <span class="hint">Viro <b id="ver">—</b> <span id="updState"></span></span>
+      <span class="hint">uBur <b id="ver">—</b> <span id="updState"></span></span>
       <button class="btn" id="updCheck">Проверить обновления</button>
     </div>
     <label class="row" style="margin-top:6px;gap:8px;align-items:center;cursor:pointer">
@@ -148,7 +148,7 @@
   function evalES(code) { return new Promise(function (res) { cep.evalScript(code, res); }); }
   var req = window.cep_node ? window.cep_node.require : (typeof require !== "undefined" ? require : null);
   function log(m) { var el = $("#log"); el.textContent += new Date().toTimeString().slice(0, 8) + "  " + m + "\n"; el.scrollTop = 1e9; }
-  if (!cep || !req) { log("Viro работает только внутри Premiere Pro (CEP с Node.js)."); return; }
+  if (!cep || !req) { log("uBur работает только внутри Premiere Pro (CEP с Node.js)."); return; }
 
   var core;
   try {
@@ -188,7 +188,7 @@
         { k: "bad_moments", n: "Неудачные моменты", t: "sel", opts: { marker: "Только маркер", off: "Не отмечать" }, def: "marker", when: "smart" },
         { k: "add_markers", n: "Маркеры на таймлайне", t: "bool", def: true },
         { k: "autoSwitch", n: "Переключать ракурсы автоматически", t: "bool", def: true,
-          h: "Viro сам нажмёт цифры 1–9. Не трогайте мышь и клавиатуру, пока идёт работа." },
+          h: "uBur сам нажмёт цифры 1–9. Не трогайте мышь и клавиатуру, пока идёт работа." },
         { k: "backup", n: "Сначала копия секвенции", t: "bool", def: true },
         { k: "focusKey", n: "Фокус таймлайна перед цифрой", t: "sel", opts: { "+3": "Shift+3", "": "не нажимать" }, def: "+3" }]) }
   };
@@ -376,16 +376,16 @@
       $("#updVer").textContent = info.latest;
       $("#updNotes").textContent = (info.manifest.notes || "").trim();
       $("#updBox").classList.remove("hide");
-      if (quiet) log("Доступна новая версия Viro " + info.latest + " — кнопка «Обновить» внизу панели.");
+      if (quiet) log("Доступна новая версия uBur " + info.latest + " — кнопка «Обновить» внизу панели.");
     } else {
       $("#updState").textContent = "· последняя версия";
       $("#updState").style.color = "";
       $("#updBox").classList.add("hide");
-      if (!quiet) log("У вас последняя версия Viro (" + info.current + ").");
+      if (!quiet) log("У вас последняя версия uBur (" + info.current + ").");
     }
   }
   function checkUpd(quiet) {
-    if (!upd) { if (!quiet) log("✖ Viro не установлен до конца — запустите установщик."); return; }
+    if (!upd) { if (!quiet) log("✖ uBur не установлен до конца — запустите установщик."); return; }
     if (!upd.manifestUrl()) { if (!quiet) log("✖ Источник обновлений не настроен."); return; }
     $("#updCheck").disabled = true;
     upd.check().then(function (i) {
@@ -419,8 +419,8 @@
     if (autoOn && Date.now() - last > 6 * 3600 * 1000) setTimeout(function () { checkUpd(true); }, 3000);
   } catch (e) {}
 
-  if (!core.cfg.toolDir) log("⚠ Путь к программе не настроен — запустите установщик Viro");
-  else log("Viro готов. Python: " + core.cfg.python);
+  if (!core.cfg.toolDir) log("⚠ Путь к программе не настроен — запустите установщик uBur");
+  else log("uBur готов. Python: " + core.cfg.python);
 })();
 </script>
 </body>

@@ -1,4 +1,4 @@
-# Viro - Windows setup steps, called by Viro_Setup.exe (NSIS).
+# uBur (formerly Viro) - Windows setup steps, called by uBur_Setup.exe (NSIS).
 # Usage: setup.ps1 -Step <premiere|python|deps|ffmpeg|panel|uninstall> -AppDir <install dir>
 # Exit code 0 = ok. Messages are in English on purpose (installer log shows them without encoding issues).
 param([Parameter(Mandatory=$true)][string]$Step, [Parameter(Mandatory=$true)][string]$AppDir)

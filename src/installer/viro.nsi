@@ -1,4 +1,4 @@
-; Viro — установщик для Windows (NSIS 3, Unicode). Собирается скриптом release/build_release.py
+; uBur (бывший Viro) — установщик для Windows (NSIS 3, Unicode). Собирается скриптом release/build_release.py
 ; makensis -DVERSION=3.1.0 -DSTAGE=<папка с файлами программы> -DOUTFILE=<exe> viro.nsi
 Unicode true
 ManifestDPIAware true
@@ -10,8 +10,9 @@ SetCompressor /SOLID lzma
 !ifndef VERSION
   !define VERSION "0.0.0"
 !endif
-!define APPNAME "Viro"
-!define PUBLISHER "Азия-Плюс — видеостудия"
+!define APPNAME "uBur"
+!define PUBLISHER "uMarz · Азия-Плюс"
+; ключи реестра и папка установки прежние (Viro): установщик обновляет уже стоящую программу
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Viro"
 
 Name "${APPNAME} ${VERSION}"
@@ -19,25 +20,25 @@ OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Viro"
 InstallDirRegKey HKCU "Software\Viro" "InstallDir"
 RequestExecutionLevel user
-BrandingText "Viro ${VERSION} · Азия-Плюс"
+BrandingText "uBur ${VERSION} · uMarz"
 ShowInstDetails show
 ShowUninstDetails show
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1049 "ProductName" "Viro"
-VIAddVersionKey /LANG=1049 "FileDescription" "Viro — автомонтаж интервью и подкастов для Premiere Pro"
+VIAddVersionKey /LANG=1049 "ProductName" "uBur"
+VIAddVersionKey /LANG=1049 "FileDescription" "uBur — автомонтаж подкастов и рилс для Premiere Pro"
 VIAddVersionKey /LANG=1049 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1049 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1049 "CompanyName" "${PUBLISHER}"
-VIAddVersionKey /LANG=1049 "LegalCopyright" "Азия-Плюс"
+VIAddVersionKey /LANG=1049 "LegalCopyright" "uMarz · Азия-Плюс"
 
 !define MUI_ICON "viro.ico"
 !define MUI_UNICON "viro.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Установка Viro ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Viro — автомонтаж мультикам-интервью и подкастов прямо в Premiere Pro: режимы «Звук», «Умный» и «Мультикам».$\r$\n$\r$\nУстановщик сам поставит всё нужное: Python 3.12 и библиотеки, ffmpeg и панель Premiere. Понадобится интернет, займёт 3–10 минут.$\r$\n$\r$\nЕсли Viro уже стоит, установка обновит его. Ключи API сохранятся.$\r$\n$\r$\nЗакройте Premiere Pro перед установкой."
-!define MUI_FINISHPAGE_TITLE "Viro установлен"
-!define MUI_FINISHPAGE_TEXT "Откройте Premiere Pro → Окно → Расширения → Viro.$\r$\n$\r$\nДальше Viro обновляется сам: внизу панели есть кнопка «Проверить обновления»."
+!define MUI_WELCOMEPAGE_TITLE "Установка uBur ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "uBur (бывший Viro) — автомонтаж мультикам-интервью и подкастов прямо в Premiere Pro: режимы «Звук», «Умный» и «Мультикам».$\r$\n$\r$\nУстановщик сам поставит всё нужное: Python 3.12 и библиотеки, ffmpeg и панель Premiere. Понадобится интернет, займёт 3–10 минут.$\r$\n$\r$\nЕсли Viro или uBur уже стоит, установка обновит его. Ключи API сохранятся.$\r$\n$\r$\nЗакройте Premiere Pro перед установкой."
+!define MUI_FINISHPAGE_TITLE "uBur установлен"
+!define MUI_FINISHPAGE_TEXT "Откройте Premiere Pro → Окно → Расширения → uBur.$\r$\n$\r$\nДальше uBur обновляется сам: внизу панели есть кнопка «Проверить обновления»."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -58,7 +59,7 @@ Function CheckPremiere
     ${EndIf}
 FunctionEnd
 
-Section "Viro" SecMain
+Section "uBur" SecMain
   SetOutPath "$INSTDIR"
   ; старые файлы программы удаляем, но сохраняем ключи, модели и кэш
   RMDir /r "$INSTDIR\premiere_panel"
@@ -90,7 +91,7 @@ Section "Viro" SecMain
   nsExec::ExecToLog '${PS} ffmpeg'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONEXCLAMATION "ffmpeg не скачался. Viro установлен, но без ffmpeg работать не будет.$\r$\nЗапустите установщик ещё раз позже."
+    MessageBox MB_ICONEXCLAMATION "ffmpeg не скачался. uBur установлен, но без ffmpeg работать не будет.$\r$\nЗапустите установщик ещё раз позже."
   ${EndIf}
 
   DetailPrint "Шаг 4 из 4: панель Premiere Pro…"
@@ -103,11 +104,12 @@ Section "Viro" SecMain
 
   ; ярлыки и запись в «Программы и компоненты»
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\Viro"
-  CreateShortcut "$SMPROGRAMS\Viro\Папка Viro.lnk" "$INSTDIR"
-  CreateShortcut "$SMPROGRAMS\Viro\Удалить Viro.lnk" "$INSTDIR\Uninstall.exe"
+  RMDir /r "$SMPROGRAMS\Viro"   ; ярлыки под старым именем
+  CreateDirectory "$SMPROGRAMS\uBur"
+  CreateShortcut "$SMPROGRAMS\uBur\Папка uBur.lnk" "$INSTDIR"
+  CreateShortcut "$SMPROGRAMS\uBur\Удалить uBur.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Viro" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Viro — автомонтаж для Premiere Pro"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "uBur — автомонтаж для Premiere Pro"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\installer\viro.ico"
@@ -130,6 +132,7 @@ Section "Uninstall"
   IfFileExists "$TEMP\viro_keys_backup.json" 0 +3
     CreateDirectory "$INSTDIR"
     Rename "$TEMP\viro_keys_backup.json" "$INSTDIR\keys.json"
+  RMDir /r "$SMPROGRAMS\uBur"
   RMDir /r "$SMPROGRAMS\Viro"
   DeleteRegKey HKCU "${UNINSTKEY}"
   DeleteRegKey HKCU "Software\Viro"

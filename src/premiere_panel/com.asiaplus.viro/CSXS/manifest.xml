@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.asiaplus.viro" ExtensionBundleVersion="3.1.1" ExtensionBundleName="Viro"
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.asiaplus.viro" ExtensionBundleVersion="3.2.0" ExtensionBundleName="uBur"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.asiaplus.viro.panel" Version="3.1.1"/>
+    <Extension Id="com.asiaplus.viro.panel" Version="3.2.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>
@@ -31,7 +31,7 @@
         </Lifecycle>
         <UI>
           <Type>Panel</Type>
-          <Menu>Viro</Menu>
+          <Menu>uBur</Menu>
           <Geometry>
             <Size><Height>760</Height><Width>360</Width></Size>
             <MinSize><Height>300</Height><Width>260</Width></MinSize>

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Viro — установка на Mac. Запуск: двойной щелчок или в Терминале:  bash install_viro_mac.command
+# uBur — установка на Mac. Запуск: двойной щелчок или в Терминале:  bash install_viro_mac.command
 cd "$(dirname "$0")" || exit 1
-echo "=== Viro — установка (Mac) ==="
+echo "=== uBur — установка (Mac) ==="
 xattr -dr com.apple.quarantine . 2>/dev/null   # снять «скачано из интернета»
 chmod +x ./*.command 2>/dev/null
 
@@ -37,7 +37,7 @@ cp -R premiere_panel/com.asiaplus.viro "$CEP/com.asiaplus.viro"
 for v in 9 10 11 12 13 14; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done
 
 echo
-echo "Готово. Перезапустите Premiere Pro: Window > Extensions > Viro"
+echo "Готово. Перезапустите Premiere Pro: Window > Extensions > uBur"
 echo "Для режима «Мультикам»: Настройки > Конфиденциальность и безопасность > Универсальный доступ — включите Adobe Premiere Pro."
 pause "Нажмите Enter, чтобы закрыть…"
 exit 0

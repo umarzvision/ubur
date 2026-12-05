@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Сборка релиза Viro.
+"""Сборка релиза uBur (бывший Viro).
 
-    python3 release/build_release.py --repo OWNER/viro [--notes "что нового"]
+    python3 release/build_release.py --repo umarzvision/ubur [--notes "что нового"]
 
 Делает в папке dist/ (её содержимое — это и есть репозиторий обновлений на GitHub):
     latest.json                         ← его читает кнопка «Проверить обновления»
-    Viro_Setup.exe                      ← установщик последней версии (постоянная ссылка)
-    releases/Viro_Setup_<v>.exe
-    releases/Viro_update_<v>.zip        ← архив для обновления изнутри панели
+    uBur_Setup.exe                      ← установщик последней версии (постоянная ссылка)
+    uBur.dmg                            ← установщик для Mac
+    releases/uBur_Setup_<v>.exe
+    releases/uBur_update_<v>.zip        ← архив для обновления изнутри панели
 Версия берётся из version.json и прописывается в autocut_core.py и manifest.xml.
 """
 from __future__ import annotations
@@ -67,16 +68,16 @@ def make_zip(app_dir: str, zip_path: str) -> None:
                     z.write(full, "panel/" + rel[len("premiere_panel/"):])
 
 
-MAC_README = """Viro — установка на Mac
+MAC_README = """uBur — установка на Mac
 
-1. Дважды щёлкните «Viro Installer».
+1. Дважды щёлкните «uBur Installer».
 2. Если macOS пишет, что не может проверить разработчика:
    Системные настройки → Конфиденциальность и безопасность →
-   внизу «Viro Installer» → «Всё равно открыть». Это нужно один раз.
-3. Нажмите «Установить» и дождитесь окна «Viro установлен» (3–10 минут).
-4. Откройте Premiere Pro → Окно → Расширения → Viro.
+   внизу «uBur Installer» → «Всё равно открыть». Это нужно один раз.
+3. Нажмите «Установить» и дождитесь окна «uBur установлен» (3–10 минут).
+4. Откройте Premiere Pro → Окно → Расширения → uBur.
 
-Дальше Viro обновляется сам: кнопка «Проверить обновления» внизу панели.
+Дальше uBur обновляется сам: кнопка «Проверить обновления» внизу панели.
 Журнал установки: ~/Library/Logs/Viro-install.log
 """
 
@@ -86,11 +87,11 @@ def make_dmg(stage_dir: str, v: str, out: str) -> None:
     root = os.path.join(os.path.dirname(stage_dir), "dmg")
     if os.path.exists(root):
         shutil.rmtree(root)
-    app = os.path.join(root, "Viro Installer.app", "Contents")
+    app = os.path.join(root, "uBur Installer.app", "Contents")
     os.makedirs(os.path.join(app, "MacOS"))
     os.makedirs(os.path.join(app, "Resources"))
     shutil.copy2(os.path.join(ROOT, "installer", "mac", "install.sh"), os.path.join(app, "MacOS", "install"))
-    shutil.copytree(stage_dir, os.path.join(app, "Resources", "Viro"))
+    shutil.copytree(stage_dir, os.path.join(app, "Resources", "Viro"))   # внутреннее имя папки (его ждёт install.sh)
     ico = Image.open(os.path.join(ROOT, "installer", "viro.ico"))
     ico.size = max(ico.ico.sizes())
     ico.load()
@@ -98,8 +99,8 @@ def make_dmg(stage_dir: str, v: str, out: str) -> None:
     plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
- <key>CFBundleName</key><string>Viro Installer</string>
- <key>CFBundleDisplayName</key><string>Viro Installer</string>
+ <key>CFBundleName</key><string>uBur Installer</string>
+ <key>CFBundleDisplayName</key><string>uBur Installer</string>
  <key>CFBundleIdentifier</key><string>com.asiaplus.viro.installer</string>
  <key>CFBundleVersion</key><string>{v}</string>
  <key>CFBundleShortVersionString</key><string>{v}</string>
@@ -107,7 +108,7 @@ def make_dmg(stage_dir: str, v: str, out: str) -> None:
  <key>CFBundleIconFile</key><string>viro</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>LSMinimumSystemVersion</key><string>11.0</string>
- <key>NSAppleEventsUsageDescription</key><string>Viro показывает окна установки.</string>
+ <key>NSAppleEventsUsageDescription</key><string>uBur показывает окна установки.</string>
 </dict></plist>
 """
     open(os.path.join(app, "Info.plist"), "w", encoding="utf-8").write(plist)
@@ -118,7 +119,7 @@ def make_dmg(stage_dir: str, v: str, out: str) -> None:
         for f in files:
             fp = os.path.join(base, f)
             os.chmod(fp, 0o755 if (f in ("install",) or f.endswith((".command", ".sh"))) else 0o644)
-    subprocess.run(["genisoimage", "-quiet", "-V", "Viro", "-R", "-J", "-joliet-long", "-input-charset", "utf-8",
+    subprocess.run(["genisoimage", "-quiet", "-V", "uBur", "-R", "-J", "-joliet-long", "-input-charset", "utf-8",
                     "-o", out, root], check=True)
 
 
@@ -132,7 +133,7 @@ def sha256(p: str) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", required=True, help="владелец/репозиторий на GitHub, например asiaplus/viro")
+    ap.add_argument("--repo", default="umarzvision/ubur", help="владелец/репозиторий на GitHub")
     ap.add_argument("--branch", default="main")
     ap.add_argument("--notes", default="")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "dist"))
@@ -151,28 +152,28 @@ def main() -> None:
     rel_dir = os.path.join(a.out, "releases")
     os.makedirs(rel_dir, exist_ok=True)
 
-    zp = os.path.join(rel_dir, f"Viro_update_{v}.zip")
+    zp = os.path.join(rel_dir, f"uBur_update_{v}.zip")
     make_zip(build, zp)
     print("update:", zp, os.path.getsize(zp) // 1024, "KB")
 
-    exe = os.path.join(rel_dir, f"Viro_Setup_{v}.exe")
+    exe = os.path.join(rel_dir, f"uBur_Setup_{v}.exe")
     if not a.no_exe:
         subprocess.run(["makensis", "-V2", f"-DVERSION={v}", f"-DSTAGE={build}", f"-DOUTFILE={exe}",
                         os.path.join(ROOT, "installer", "viro.nsi")], check=True)
-        shutil.copy2(exe, os.path.join(a.out, "Viro_Setup.exe"))
+        shutil.copy2(exe, os.path.join(a.out, "uBur_Setup.exe"))
         print("setup:", exe, os.path.getsize(exe) // 1024, "KB")
 
-    dmg = os.path.join(rel_dir, f"Viro_{v}.dmg")
+    dmg = os.path.join(rel_dir, f"uBur_{v}.dmg")
     make_dmg(build, v, dmg)
-    shutil.copy2(dmg, os.path.join(a.out, "Viro.dmg"))
+    shutil.copy2(dmg, os.path.join(a.out, "uBur.dmg"))
     print("dmg:", dmg, os.path.getsize(dmg) // 1024, "KB")
 
     latest = {
         "version": v,
-        "url": f"{raw}/releases/Viro_update_{v}.zip",
+        "url": f"{raw}/releases/uBur_update_{v}.zip",
         "sha256": sha256(zp),
-        "setup": f"https://github.com/{a.repo}/raw/{a.branch}/Viro_Setup.exe",
-        "dmg": f"https://github.com/{a.repo}/raw/{a.branch}/Viro.dmg",
+        "setup": f"https://github.com/{a.repo}/raw/{a.branch}/uBur_Setup.exe",
+        "dmg": f"https://github.com/{a.repo}/raw/{a.branch}/uBur.dmg",
         "notes": a.notes,
     }
     json.dump(latest, open(os.path.join(a.out, "latest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

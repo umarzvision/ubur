@@ -1,8 +1,8 @@
 {
- "version": "3.1.1",
- "url": "https://raw.githubusercontent.com/ustokhona/viro/main/releases/Viro_update_3.1.1.zip",
- "sha256": "784a679e7e2a5f3d35c7065b330a3ac6a16c7831aba4f671c5d39c0f34dde2c9",
- "setup": "https://github.com/ustokhona/viro/raw/main/Viro_Setup.exe",
- "dmg": "https://github.com/ustokhona/viro/raw/main/Viro.dmg",
- "notes": "Установщик для Mac: Viro.dmg. Установка на Mac сама ставит Python 3.12, если его нет."
+ "version": "3.2.0",
+ "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_3.2.0.zip",
+ "sha256": "064e37b6fc2c7e1269cd5145a8c418a2de1875aa1b7e6c9fd738d0f4bd535eac",
+ "setup": "https://github.com/umarzvision/ubur/raw/main/uBur_Setup.exe",
+ "dmg": "https://github.com/umarzvision/ubur/raw/main/uBur.dmg",
+ "notes": "Новое имя: Viro теперь uBur (платформа uMarz). Новая иконка, обновления теперь из репозитория umarzvision/ubur. Ключи API, модели и настройки сохраняются."
 }

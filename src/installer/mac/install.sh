@@ -1,5 +1,5 @@
 #!/bin/bash
-# Viro Installer.app — запускается двойным щелчком из Viro.dmg
+# uBur Installer.app — запускается двойным щелчком из uBur.dmg
 RES="$(cd "$(dirname "$0")/../Resources" && pwd)"
 SRC="$RES/Viro"
 DEST="$HOME/Library/Application Support/Viro"
@@ -7,10 +7,10 @@ LOG="$HOME/Library/Logs/Viro-install.log"
 VER="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$SRC/version.json")"
 mkdir -p "$HOME/Library/Logs"; : > "$LOG"
 
-say()    { osascript -e "display notification \"$1\" with title \"Viro\"" >/dev/null 2>&1; echo "== $1" >> "$LOG"; }
-dialog() { osascript -e "display dialog \"$1\" with title \"Viro $VER\" buttons {$2} default button 1 with icon note" 2>/dev/null | sed -n 's/.*button returned:\(.*\)/\1/p'; }
+say()    { osascript -e "display notification \"$1\" with title \"uBur\"" >/dev/null 2>&1; echo "== $1" >> "$LOG"; }
+dialog() { osascript -e "display dialog \"$1\" with title \"uBur $VER\" buttons {$2} default button 1 with icon note" 2>/dev/null | sed -n 's/.*button returned:\(.*\)/\1/p'; }
 
-[ "$(dialog "Установить Viro $VER для Premiere Pro?\n\nУстановщик поставит библиотеки Python и панель Premiere. Нужен интернет, 3–10 минут.\n\nЗакройте Premiere Pro перед установкой." '"Установить", "Отмена"')" = "Установить" ] || exit 0
+[ "$(dialog "Установить uBur $VER для Premiere Pro?\n\nУстановщик поставит библиотеки Python и панель Premiere. Нужен интернет, 3–10 минут.\n\nЗакройте Premiere Pro перед установкой." '"Установить", "Отмена"')" = "Установить" ] || exit 0
 
 while pgrep -xq "Adobe Premiere Pro" || pgrep -f -q "Adobe Premiere Pro.app/Contents/MacOS"; do
   [ "$(dialog "Premiere Pro сейчас открыт. Закройте его и нажмите «Повтор»." '"Повтор", "Отмена"')" = "Повтор" ] || exit 0
@@ -59,7 +59,7 @@ RC=$?
 if [ $RC -eq 0 ]; then
   WARN=""
   grep -q "\[!\]" "$LOG" && WARN="\n\nЕсть предупреждения — нажмите «Журнал», чтобы посмотреть."
-  A="$(dialog "Viro $VER установлен.\n\nОткройте Premiere Pro → Окно → Расширения → Viro.\n\nДля режима «Мультикам» разрешите Premiere управление: Настройки → Конфиденциальность и безопасность → Универсальный доступ.\n\nДальше Viro обновляется сам — кнопкой внизу панели.$WARN" '"Готово", "Журнал"')"
+  A="$(dialog "uBur $VER установлен.\n\nОткройте Premiere Pro → Окно → Расширения → uBur.\n\nДля режима «Мультикам» разрешите Premiere управление: Настройки → Конфиденциальность и безопасность → Универсальный доступ.\n\nДальше uBur обновляется сам — кнопкой внизу панели.$WARN" '"Готово", "Журнал"')"
 else
   A="$(dialog "Установка не завершилась. Подробности — в журнале." '"Журнал", "Закрыть"')"
 fi

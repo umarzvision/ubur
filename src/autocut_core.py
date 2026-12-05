@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Viro — ядро автомонтажа мультикамерных интервью/подкастов.
+uBur — ядро автомонтажа мультикамерных интервью/подкастов.
 
 Схема работы:
   1. Premiere: синхронизированная секвенция (камеры на V1..Vn, микрофоны на A1..An)
@@ -32,7 +32,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-VERSION = "3.1.1"
+VERSION = "3.2.0"
 
 AN_RATE = 50                 # кадров анализа в секунду (шаг 20 мс)
 SR = 8000                    # частота декодирования для анализа речи
@@ -128,7 +128,7 @@ class Settings:
     # --- вывод ---
     output_mode: str = "layers"       # layers (как AutoCut: отключённые куски) | layers_delete | single (всё на одной дорожке)
     add_markers: bool = True          # маркеры «наложение речи»/«нет камеры» для проверки
-    sequence_suffix: str = " — Viro"
+    sequence_suffix: str = " — uBur"
     # --- v2: умный режим ---
     smart: bool = False               # включить анализ картинки и смысла
     video_analysis: bool = True       # брак картинки + эмоции по лицам
@@ -1502,7 +1502,7 @@ def write_output(xml_path: str, out_path: str, shots: List[Shot], v_roles: Dict[
     if s.add_markers:
         for a, b, text in markers:
             m = ET.SubElement(seq, "marker")
-            ET.SubElement(m, "comment").text = "Viro"
+            ET.SubElement(m, "comment").text = "uBur"
             ET.SubElement(m, "name").text = text
             ET.SubElement(m, "in").text = str(int(a))
             ET.SubElement(m, "out").text = str(int(b))

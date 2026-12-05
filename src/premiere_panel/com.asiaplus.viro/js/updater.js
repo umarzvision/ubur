@@ -1,4 +1,4 @@
-/* Viro — обновления из облака (GitHub). Работает в CEP (Node) и в Node для тестов.
+/* uBur — обновления из облака (GitHub). Работает в CEP (Node) и в Node для тестов.
    Источник: файл update.json в папке программы → {"manifest": "https://.../latest.json"}
    latest.json: {"version":"3.1.1","url":"https://.../Viro_update_3.1.1.zip","sha256":"…","notes":"…"}
    Архив обновления: app/… (папка программы) и panel/com.asiaplus.viro/… (панель Premiere). */
@@ -47,7 +47,7 @@
         var sep = url.indexOf("?") < 0 ? "?" : "&";
         // ?t= — обойти кэш, но не ломаем подписанные ссылки
         var u = /githubusercontent|\/latest\.json/.test(url) ? url + sep + "t=" + Date.now() : url;
-        var rq = mod.get(u, { headers: { "User-Agent": "Viro-Updater", "Cache-Control": "no-cache" } }, function (res) {
+        var rq = mod.get(u, { headers: { "User-Agent": "uBur-Updater", "Cache-Control": "no-cache" } }, function (res) {
           if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
             res.resume();
             var next = res.headers.location.indexOf("http") === 0 ? res.headers.location : new URL(res.headers.location, url).href;
@@ -134,7 +134,7 @@
       fs.mkdirSync(tmp, { recursive: true });
       var zip = path.join(tmp, "update.zip"), out = path.join(tmp, "x");
       var reqBefore = fileHash(path.join(deps.toolDir, "requirements.txt")) + fileHash(path.join(deps.toolDir, "requirements_smart.txt"));
-      log("Скачиваю Viro " + m.version + "…");
+      log("Скачиваю uBur " + m.version + "…");
       return get(m.url).then(function (buf) {
         if (m.sha256) {
           var h = crypto.createHash("sha256").update(buf).digest("hex");

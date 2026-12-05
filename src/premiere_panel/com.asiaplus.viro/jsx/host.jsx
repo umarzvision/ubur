@@ -1,4 +1,4 @@
-// Viro — ExtendScript (выполняется внутри Premiere Pro)
+// uBur — ExtendScript (выполняется внутри Premiere Pro)
 // В ExtendScript Premiere нет JSON, поэтому строки собираем вручную.
 
 function vi_q(s) {
@@ -256,7 +256,7 @@ function vi_markers(lines, seqId) {
             if (p.length < 4) continue;
             var m = seq.markers.createMarker(parseFloat(p[0]));
             m.name = p.slice(3).join("|");
-            m.comments = "Viro";
+            m.comments = "uBur";
             if (parseFloat(p[1]) > parseFloat(p[0])) m.end = parseFloat(p[1]);
             try { m.setColorByIndex(parseInt(p[2], 10)); } catch (e2) {}
             n++;

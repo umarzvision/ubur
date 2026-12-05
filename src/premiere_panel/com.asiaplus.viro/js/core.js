@@ -1,4 +1,4 @@
-/* Viro — логика панели (без DOM). Работает в CEP (Node включён) и в Node для тестов. */
+/* uBur — логика панели (без DOM). Работает в CEP (Node включён) и в Node для тестов. */
 (function () {
   "use strict";
 
@@ -26,7 +26,7 @@
     function cli() { return path.join(cfg.toolDir, "autocut_cli.py"); }
     function checkTool() {
       if (!cfg.toolDir || !fs.existsSync(cli()))
-        throw new Error("Не найдена папка программы Viro. Запустите установщик Viro (Viro_Setup.exe) и перезапустите Premiere.");
+        throw new Error("Не найдена папка программы uBur. Запустите установщик uBur (uBur_Setup.exe) и перезапустите Premiere.");
     }
     function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -61,9 +61,9 @@
     }
     function safe(s) { return String(s).replace(/[\\\/:*?"<>|]+/g, "_").slice(0, 60) || "sequence"; }
     function workDir(info) {
-      var dir = info.project ? path.join(path.dirname(info.project), "Viro") : path.join(os.tmpdir(), "Viro");
+      var dir = info.project ? path.join(path.dirname(info.project), "uBur") : path.join(os.tmpdir(), "uBur");
       try { fs.mkdirSync(dir, { recursive: true }); return dir; } catch (e) {
-        dir = path.join(os.tmpdir(), "Viro"); fs.mkdirSync(dir, { recursive: true }); return dir;
+        dir = path.join(os.tmpdir(), "uBur"); fs.mkdirSync(dir, { recursive: true }); return dir;
       }
     }
 

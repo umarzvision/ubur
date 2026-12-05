@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Viro — локальная панель управления (открывается в браузере).
+uBur — локальная панель управления (открывается в браузере).
 Запуск:  python autocut_app.py   (или run_autocut.bat)
 """
 from __future__ import annotations
@@ -206,7 +206,7 @@ def main():
         print("ВНИМАНИЕ:", err)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}/"
-    print(f"Viro {ac.VERSION} — панель: {url}\nЗакройте это окно, чтобы остановить.")
+    print(f"uBur {ac.VERSION} — панель: {url}\nЗакройте это окно, чтобы остановить.")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
