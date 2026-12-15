@@ -473,7 +473,7 @@ def test_camera_map(shoot, monkeypatch):
     spans = scenes.track(pr.tl, 1, on)
     f = scenes.focus(spans, T)
     good = np.mean([f[i] == who[quarter(i / 50)] for i in range(T) if any(a <= i / 50 < b for a, b in cover)])
-    assert good > 0.8 and not any(f[i] >= 0 and f[i] != who[quarter(i / 50)] and abs(i / 50 % (pr.tl.duration / 4) - 2) > 6 for i in range(T)), spans
+    assert good > 0.8 and not any(f[i] >= 0 and f[i] != who[quarter(i / 50)] and 1.5 < i / 50 % (pr.tl.duration / 4) < pr.tl.duration / 4 - 1.5 for i in range(T)), spans
     d = {"role": "S1", "sure": 0.5}
     project._by_spans(d, spans, 3)
     assert d["role"] == "S1/S2"
