@@ -60,9 +60,9 @@ class Style:
 
 
 STYLES: Dict[str, dict] = {
-    "calm": dict(min_shot=3.0, max_shot=22, cut_price=1.8, bore=0.25, lead=0.2, ignore_short=1.3, wide_amount=0.6, reaction_amount=0.35,
+    "calm": dict(min_shot=3.0, max_shot=22, cut_price=1.8, bore=0.25, lead=0.2, ignore_short=1.3, wide_amount=0.65, reaction_amount=0.15,
                  overlap_min=1.6, silence_wide=3.0, open_wide=4, close_wide=3),
-    "normal": dict(min_shot=2.0, max_shot=16, cut_price=1.3, bore=0.3, lead=0.16, ignore_short=0.9, wide_amount=0.5, reaction_amount=0.35,
+    "normal": dict(min_shot=2.0, max_shot=18, cut_price=1.5, bore=0.3, lead=0.16, ignore_short=0.9, wide_amount=0.62, reaction_amount=0.2,
                    overlap_min=1.2, silence_wide=2.6, open_wide=3, close_wide=2),
     "lively": dict(min_shot=1.5, max_shot=8, cut_price=0.75, bore=0.45, lead=0.12, ignore_short=0.6, wide_amount=0.45, reaction_amount=0.55,
                    overlap_min=0.9, silence_wide=2.0, open_wide=2, close_wide=1.5),

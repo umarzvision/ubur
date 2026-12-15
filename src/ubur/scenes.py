@@ -172,11 +172,12 @@ def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[f
 
     ts, lab, cen = group(sig)
     if np.bincount(lab).max() < 0.97 * len(ts):                  # камера двигалась — смотрим чаще
-        if total / 150 > 4:
-            sig.update(sample(tl, cam, [t for t in grid(4.0) if min(abs(t - x) for x in ts) > 1.5], cancel))
+        step = max(4.0, total / 600)
+        if total / 150 > step:
+            sig.update(sample(tl, cam, [t for t in grid(step) if min(abs(t - x) for x in ts) > 0.4 * step], cancel))
         ts, lab, cen = group(sig)
-        for _ in range(2):                                        # и точнее находим сами переводы
-            mid = [(a + b) / 2 for a, b, x, y in zip(ts, ts[1:], lab, lab[1:]) if x != y and 1.2 < b - a < 8]
+        for _ in range(3):                                        # и точнее находим сами переводы
+            mid = [(a + b) / 2 for a, b, x, y in zip(ts, ts[1:], lab, lab[1:]) if x != y and 1.2 < b - a < 2 * step]
             if not mid or len(mid) > 250:
                 break
             sig.update(sample(tl, cam, mid, cancel))

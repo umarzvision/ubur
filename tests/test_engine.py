@@ -450,6 +450,50 @@ def test_follow_camera(shoot):
     assert res.stats()["cams"]["V1"] > 0.45                                     # на переводе камеры — общий план
 
 
+def test_camera_map(shoot, monkeypatch):
+    """Камеру водят с гостя на гостя: по картинке — когда, по губам — на кого."""
+    from ubur import scenes
+    pr = project.Project(os.path.join(shoot, "seq.xml"))
+    T = int(pr.tl.duration * 50)
+    who = [0, 1, 0, 1]                                                         # кто в кадре по четвертям записи
+    quarter = lambda t: min(3, int(t / pr.tl.duration * 4))
+    on = np.zeros((2, T), bool)
+    for i in range(T):
+        on[(i // 300) % 2, i] = True                                           # говорят по очереди по 6 с, кто бы ни был в кадре
+    cover = [(a / pr.tl.fps, b / pr.tl.fps) for a, b in pr.tl.vtrack(1).coverage()]
+    rng = np.random.default_rng(1)
+
+    def sample(tl, cam, times, cancel=None):
+        return {t: np.full(720, 0.3 + 0.4 * who[quarter(t)]) + rng.normal(0, 0.01, 720) for t in times if any(a <= t < b for a, b in cover)}
+
+    def lips(tl, cam, t, length=4.0, cancel=None):
+        return 0.011 if (int(t * 50) + 100) // 300 % 2 == who[quarter(t + 2)] else 0.0008
+    monkeypatch.setattr(scenes, "sample", sample)
+    monkeypatch.setattr(scenes, "lips", lips)
+    spans = scenes.track(pr.tl, 1, on)
+    f = scenes.focus(spans, T)
+    good = np.mean([f[i] == who[quarter(i / 50)] for i in range(T) if any(a <= i / 50 < b for a, b in cover)])
+    assert good > 0.8 and not any(f[i] >= 0 and f[i] != who[quarter(i / 50)] and abs(i / 50 % (pr.tl.duration / 4) - 2) > 6 for i in range(T)), spans
+    d = {"role": "S1", "sure": 0.5}
+    project._by_spans(d, spans, 3)
+    assert d["role"] == "S1/S2"
+    assert scenes.verdict({0: 0.012, 1: 0.005}) == 0 and scenes.verdict({1: 0.0007}) == -1 and scenes.verdict({0: 0.009, 1: 0.008}) == -1
+
+
+def test_plan_follows_the_map():
+    """Говорит второй, а камера весь его монолог смотрит на третьего — не показывать."""
+    T = 60 * 50
+    on = np.zeros((3, T), bool)
+    on[1] = True
+    v = voice.Voices([], on * 1.0, on, np.zeros((3, T)), np.ones(T) * 0.5, np.ones(T, bool), np.zeros((3, 3)), [])
+    f = np.full(T, 2, np.int16)
+    f[1500:] = 1
+    cams = [plan.Cam(2, (0, 1, 2), False, [(0, 60)]), plan.Cam(3, (1, 2), True, [(0, 60)], focus=f, roam=True)]
+    segs, _ = plan.make_plan(v, cams, plan.Style.make(dict(plan.STYLES["normal"], open_wide=0, close_wide=0, reaction_amount=0)), [])
+    share = lambda a, b: sum(max(0, min(b, s.t1) - max(a, s.t0)) for s in segs if s.cam == 3) / (b - a)
+    assert share(0, 29) < 0.05 and share(31, 60) > 0.6, [(s.t0, s.t1, s.cam) for s in segs]
+
+
 def test_roaming_camera_gets_time_to_turn():
     """Слово перешло от гостя к гостю: пока камеру переводят, показываем другую."""
     T = 60 * 50
