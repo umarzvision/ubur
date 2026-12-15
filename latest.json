@@ -1,8 +1,8 @@
 {
- "version": "4.0.0",
- "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.0.zip",
- "sha256": "07290b5849f9646d2d2edd3b9c0b315266caf23393e2b17f07689bc26ebd32a1",
+ "version": "4.0.1",
+ "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.1.zip",
+ "sha256": "e74c07b6df56a96923dce22c6a78f6cc59d82aa32310b4936af62c89ab266d7e",
  "setup": "https://github.com/umarzvision/ubur/raw/main/uBur_Setup.exe",
  "dmg": "https://github.com/umarzvision/ubur/raw/main/uBur.dmg",
- "notes": "Движок и панель написаны заново. uBur сам находит, кто на какой камере, и показывает монтаж на ленте ещё до разрезания: поправили, если нужно, и смонтировали. Говорящий в кадре заметно чаще, лишних общих планов меньше. Мультикам — без нажатия клавиш: ракурсы вписываются прямо в проект, рядом остаётся его копия. Новое: сборка синхронной секвенции из файлов камер и рекордеров, отмена одной кнопкой, список мест, на которые стоит взглянуть."
+ "notes": "Исправлен «Мультикам»: проект больше не остаётся закрытым. uBur узнаёт камеру, которую оператор водит по гостям. «Обычный» режет спокойнее."
 }

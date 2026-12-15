@@ -82,6 +82,7 @@ class Engine:
     # ------------------------------------------------------------------ секвенция
     def open(self, q, say, cancel) -> dict:
         self.pr, self.res = project.Project(q["xml"], q.get("key") or "", q.get("media_dirs") or ()), None
+        self.pr.use(q.get("parts"), int(q.get("zero") or 0))
         return self.pr.describe()
 
     def thumbs(self, q, say, cancel) -> dict:
@@ -155,12 +156,13 @@ class Engine:
         return r
 
     def patch(self, q, say, cancel) -> dict:
-        """Вписать ракурсы в закрытый проект. Перед этим — копия."""
+        """Вписать ракурсы. Сам проект не меняем: он открыт в Premiere. Пишем новый файл рядом и делаем копию прежнего."""
         say("Сохраняю копию проекта", 0.1)
         dst = prproj.backup(q["project"], q.get("backup") or os.path.join(os.path.dirname(q["project"]), "uBur", "копии проекта"), 5)
         say("Вписываю ракурсы", 0.5)
-        r = prproj.set_angles(q["project"], q["seq"], int(q["track"]), [(int(a), int(b), int(c)) for a, b, c in q["pieces"]])
-        r["backup"] = dst
+        fresh = os.path.splitext(q["project"])[0] + " (uBur, временный).prproj"
+        r = prproj.set_angles(q["project"], q["seq"], int(q["track"]), [(int(a), int(b), int(c)) for a, b, c in q["pieces"]], out=fresh)
+        r["backup"], r["fresh"] = dst, fresh
         return r
 
     def srt(self, q, say, cancel) -> dict:

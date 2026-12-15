@@ -60,9 +60,9 @@ class Style:
 
 
 STYLES: Dict[str, dict] = {
-    "calm": dict(min_shot=3.0, max_shot=18, cut_price=1.5, bore=0.25, lead=0.2, ignore_short=1.3, wide_amount=0.6, reaction_amount=0.35,
+    "calm": dict(min_shot=3.0, max_shot=22, cut_price=1.8, bore=0.25, lead=0.2, ignore_short=1.3, wide_amount=0.6, reaction_amount=0.35,
                  overlap_min=1.6, silence_wide=3.0, open_wide=4, close_wide=3),
-    "normal": dict(min_shot=2.0, max_shot=12, cut_price=1.0, bore=0.35, lead=0.16, ignore_short=0.9, wide_amount=0.5, reaction_amount=0.45,
+    "normal": dict(min_shot=2.0, max_shot=16, cut_price=1.3, bore=0.3, lead=0.16, ignore_short=0.9, wide_amount=0.5, reaction_amount=0.35,
                    overlap_min=1.2, silence_wide=2.6, open_wide=3, close_wide=2),
     "lively": dict(min_shot=1.5, max_shot=8, cut_price=0.75, bore=0.45, lead=0.12, ignore_short=0.6, wide_amount=0.45, reaction_amount=0.55,
                    overlap_min=0.9, silence_wide=2.0, open_wide=2, close_wide=1.5),
@@ -78,6 +78,7 @@ class Cam:
     close: bool                         # крупный план (иначе общий)
     cover: Sequence[Tuple[float, float]] = ()   # где на этой камере есть картинка, с
     bad: Optional[np.ndarray] = None    # (T,) брак картинки 0..1
+    roam: bool = False                  # оператор ведёт камеру за говорящим: в кадре один из sees, а не все сразу
 
 
 @dataclass
@@ -214,12 +215,17 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
         if c.bad is not None:
             tail = tail + 1.6 * c.bad
         if c.close:
-            many = len(c.sees) > 1
+            many = len(c.sees) > 1 and not c.roam
             x = np.where(vis, 0.12 if many else 0.0, 2.3)
             x = np.where(none, 0.4, x)
             if st.overlap_wide:
-                x = np.where(both, np.where(seen2, 0.05, np.where(sees[:K] @ tk.turn > 0, 0.9, 2.3)), x)
+                x = np.where(both, np.where(seen2 & (not c.roam), 0.05, np.where(sees[:K] @ tk.turn > 0, 0.9, 2.3)), x)
             x = np.where(silent, 0.7, x)
+            subject = _subject(c, hold) if c.roam else None
+            if c.roam:                                           # слово перешло от одного к другому — оператору нужно время
+                for t in np.flatnonzero(np.diff(subject) != 0) + 1:
+                    if subject[t - 1] >= 0:
+                        x[max(0, t - int(0.3 * RATE)):t + int(1.6 * RATE)] += 1.4
             ease = max(1.5 * st.min_shot, 0.55 * hi)
             twin = st.zoom > 1.01 or any(q is not c and q.close and set(q.sees) & set(c.sees) for q in cams)
             states.append(_State(c, "close", 1.0, st.min_shot, hi, ease, st.bore))
@@ -244,13 +250,14 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
     C = np.stack(rows)
     wide = [i for i, s in enumerate(states) if s.mode == "wide"]
     react = {i: s.cam.sees for i, s in enumerate(states) if s.mode == "react"}
+    target = {i: _subject(states[i].cam, hold) for i in react if states[i].cam.roam}      # кто сейчас в кадре ведущей камеры
 
     # короткие реплики слушателя — повод показать его
     for k, a, b, solo in tk.short:
         x, y = max(0, a - int(0.25 * RATE)), min(T, max(b + int(0.35 * RATE), a + int(0.9 * RATE)))
         gain = (1.9 if solo else 1.0) * (0.4 + st.reaction_amount)
         for i, sees_i in react.items():
-            if k in sees_i:
+            if k in sees_i and (i not in target or target[i][x] == k):
                 C[i, x:y] -= gain
     for e in events:
         x, y = max(0, int(e.t0 * RATE)), min(T, int(e.t1 * RATE))
@@ -281,6 +288,13 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
         if st.close_wide > 0:
             C[wide, max(0, t1 - int(st.close_wide * RATE)):] -= 2.6
     return states, C
+
+
+def _subject(c: Cam, hold: np.ndarray) -> np.ndarray:
+    """На кого смотрит ведущая камера: на последнего из своих, кто держал слово."""
+    mine = np.isin(hold, list(c.sees))
+    at = np.maximum.accumulate(np.where(mine, np.arange(len(hold)), -1))
+    return np.where(at >= 0, hold[np.maximum(at, 0)], -1)
 
 
 def _moments(v: Voices, tk: Talk, cams: List[Cam], st: Style, events: Sequence[Event]) -> Tuple[np.ndarray, np.ndarray]:

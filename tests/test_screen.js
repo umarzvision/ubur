@@ -80,7 +80,7 @@ const tests = {
     p.click("#go");
     await p.until(() => p.vis("#done") || p.vis("#err"), "мультикам");
     assert(!p.vis("#err"), p.text("#err"));
-    assert.strictEqual(p.w.app.reopened, 1);
+    assert(!p.w.app.dead && p.w.app.open.length === 1);
     assert(JSON.parse(p.dom.window.localStorage.getItem("ubur_base")).layout === "multicam");
     assert.deepStrictEqual(p.errors, []);
     p.close();

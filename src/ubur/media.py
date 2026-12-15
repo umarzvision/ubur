@@ -161,10 +161,13 @@ def probe(path: str) -> dict:
     with _probe_lock:
         if key in _probe_mem:
             return _probe_mem[key]
-    r = subprocess.run([FFPROBE, "-v", "error", "-show_entries",
-                        "format=duration:format_tags:stream=index,codec_type,codec_name,channels,sample_rate,width,height,"
-                        "avg_frame_rate,r_frame_rate,duration,start_time,disposition:stream_tags:stream_side_data=rotation", "-of", "json", path],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_NOWIN)
+    what = ("format=duration:format_tags:stream=index,codec_type,codec_name,channels,sample_rate,width,height,"
+            "avg_frame_rate,r_frame_rate,duration,start_time,disposition:stream_tags")
+    for extra in (":stream_side_data=rotation", ""):              # старый ffprobe (4.x) про поворот спросить не даёт
+        r = subprocess.run([FFPROBE, "-v", "error", "-show_entries", what + extra, "-of", "json", path],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_NOWIN)
+        if r.returncode == 0 or b"Failed to set value" not in r.stderr:
+            break
     try:
         d = json.loads(r.stdout.decode("utf-8", "replace") or "{}")
     except ValueError:

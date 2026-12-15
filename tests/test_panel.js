@@ -115,7 +115,10 @@ const tests = {
     const w = setup(), was = print(w.seq);
     await w.core.read({}, null);
     const n = Number(w.seq.end) / FR, want = planned(w.core.st.view, n), r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id);
-    assert.strictEqual(w.app.reopened, 1);
+    assert(!w.app.dead, "проект ни на миг не закрыт совсем: иначе Premiere выгрузит панель");
+    assert(w.app.open.length === 1 && w.app.project.path === w.pr, "открыт прежний файл, и только он");
+    assert(!fs.readdirSync(tmp).some(f => /временный/.test(f)), "временный файл убран");
+    assert(!fs.existsSync(path.join(process.env.UBUR_CACHE, "work/pending.json")));
     assert.strictEqual(w.app.project.activeSequence, s);
     assert(s.v[0].row.every(c => c.mc), "мультикам включён на каждом куске");
     const got = []; let k = 0; const row = s.v[0].row.sort((a, b) => a.a - b.a);
@@ -133,6 +136,9 @@ const tests = {
     e.v = [t]; e.a = [new Track("A1")]; pr.seqs.push(e); pr.activeSequence = e; pr.save();
     await w.core.read({}, null);
     assert.strictEqual(w.core.st.info.multicam.parts.length, 3);
+    const v0 = w.core.st.view;
+    assert.deepStrictEqual(v0.used, [[2, 18], [24, 36], [40, 50]].map(x => x.slice()), JSON.stringify(v0.used));
+    assert(Math.abs(v0.stats.duration - 38) < 0.1 && v0.stats.cuts < v0.shots.length - 1, "счёт — только по тому, что на таймлайне");
     const want = planned(w.core.st.view, 1475), r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id), row = s.v[0].row;
     let bad = 0, all = 0;
     [[0, 400, 50], [400, 700, 600], [750, 1000, 1000]].forEach(([a, b, i]) => { for (let f = a; f < b; f++) { const c = row.find(c => c.a <= (f + 0.5) * FR && (f + 0.5) * FR < c.b); all++; if (!c || c.angle !== want[f - a + i]) bad++; } });
@@ -150,15 +156,47 @@ const tests = {
     w.engine.stop();
   },
 
-  async "файл проекта испорчен посреди работы — проект всё равно открывается, лишнего не остаётся"() {
+  async "файл проекта испорчен посреди работы — открытый проект не тронут, лишнего не остаётся"() {
     const w = setup();
     await w.core.read({}, null);
     const real = w.engine.call;
     w.engine.call = (c, a, s) => (c === "patch" ? real("patch", Object.assign({}, a, { seq: "нет такой" }), s) : real(c, a, s));
     await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /секвенции/);
-    assert.strictEqual(w.app.reopened, 1);
+    assert(!w.app.reopened && w.app.project.path === w.pr);
     assert.strictEqual(w.app.project.seqs.length, 1);
     w.engine.stop();
+  },
+
+  async "новый файл не открылся или не записался — проект или готовый монтаж остаётся открытым"() {
+    let w = setup({ noOpen: p => /временный/.test(p) });
+    await w.core.read({}, null);
+    await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /не тронут/);
+    assert(!w.app.dead && w.app.project.path === w.pr && w.app.project.seqs.length === 1);
+    w.engine.stop();
+    w = setup({ noCopy: true });
+    await w.core.read({}, null);
+    await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /отдельный проект/);
+    assert(!w.app.dead && /временный/.test(w.app.project.path) && w.app.project.seqs.length === 2, "готовый монтаж не выброшен");
+    w.engine.stop();
+  },
+
+  async "Premiere перезагрузил панель посреди мультикама — новая панель находит готовый монтаж"() {
+    const w = setup(), real = w.evalES;
+    await w.core.read({}, null);
+    let sent; const gone = new Promise(r => (sent = r));
+    w.lose = true;
+    const core = makeCore({ evalES: c => { const p = real(c); if (/^ubur\("swap"/.test(c)) { p.then(sent); return new Promise(() => {}); } return p; }, engine: w.engine, req: require });
+    Object.assign(core.st, w.core.st);
+    core.cut(w.core.st.cfg, "multicam");
+    await gone;
+    w.engine.stop();
+    const engine = makeEngine({ req: require, toolDir: path.join(ROOT, "src"), python: PY }), fresh = makeCore({ evalES: real, engine, req: require });
+    const r = await fresh.unfinished();
+    assert(r && r.restored && find(w, r.id) && r.stats.cuts > 3);
+    assert.strictEqual(await fresh.unfinished(), null);
+    await fresh.undo();
+    assert(!find(w, r.id));
+    engine.stop();
   },
 
   async "остановка посреди разрезания убирает копию"() {

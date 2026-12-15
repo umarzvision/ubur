@@ -45,6 +45,10 @@
         g.globalAlpha = 1;
       }
       (view.checks || []).forEach(function (c) { if (c.level < 2) { g.fillStyle = "#fff"; g.fillRect(c.t0 / dur * f.w - 0.5, 0, 1.5, f.h); } });
+      if (view.used) {                                                  // мультикам: чего нет на таймлайне — в тень
+        g.fillStyle = "rgba(13,13,16,.78)"; x = 0;
+        view.used.concat([[dur, dur]]).forEach(function (u) { if (u[0] / dur * f.w > x) g.fillRect(x, 0, u[0] / dur * f.w - x, f.h); x = Math.max(x, u[1] / dur * f.w); });
+      }
       var x0 = at / dur * f.w, w = Math.max(5, span / dur * f.w);
       g.fillStyle = "rgba(13,13,16,.4)"; g.fillRect(0, 0, x0, f.h); g.fillRect(x0 + w, 0, f.w, f.h);
       g.strokeStyle = "#ececef"; g.lineWidth = 1.5; box(g, x0 + 0.75, 0.75, w - 1.5, f.h - 1.5, 3); g.stroke();
@@ -117,7 +121,11 @@
     window.addEventListener("resize", draw);
 
     return {
-      set: function (v, c, d) { var first = !view || dur !== d; view = v; cams = c; dur = d || 1; if (first) { span = Math.min(75, dur); at = 0; } move(at); },
+      set: function (v, c, d) { var first = !view || dur !== d; view = v; cams = c; dur = d || 1; if (first) {
+        span = Math.min(75, dur);
+        var s = v.shots.filter(function (q) { return q[2]; })[0];
+        at = v.used && v.used.length ? v.used[0][0] : s && s[0] > 5 ? s[0] - 2 : 0;       // не с пустого места, где камеры ещё не включили
+      } move(at); },
       look: function (t) { move(t - span * 0.3); }, draw: draw, colors: PEOPLE, wide: WIDE
     };
   }

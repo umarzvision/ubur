@@ -7,7 +7,8 @@ Project держит разобранную секвенцию и всё, что
 Настройки приходят словарём cfg:
   mics   {"A1": 1, "A2": 2, "A3": 0}                номер человека; 0 — микрофон не нужен
   split  {"A1": 2}                                   на одном микрофоне говорят несколько человек
-  cams   {"V1": "wide", "V2": "S1", "V3": "S1+S2", "V4": "ignore"}; "all" — оператор ведёт того, кто говорит
+  cams   {"V1": "wide", "V2": "S1", "V3": "S1+S2", "V4": "ignore"}; "all" — оператор ведёт того, кто говорит,
+         "S1/S3/S4" — ведёт одного из этих троих
   names  ["Ведущий", "Гость"]
   style  calm | normal | lively | reels              характер
   tempo  -1…1                                        реже или чаще резать, чем обычно для этого характера
@@ -69,6 +70,7 @@ class Project:
     def __init__(self, xml: str, key: str = "", media_dirs: Sequence[str] = ()):
         self.tl = timeline.load(xml, media_dirs)
         self.key, self.media_dirs = key, list(media_dirs)
+        self.used: Optional[List[Tuple[int, int]]] = None        # мультикам: какие кадры исходной лежат на таймлайне
         if self.tl.frames <= 0:
             raise ProjectError("Секвенция пустая")
         self.levels: Dict[str, np.ndarray] = {}
@@ -82,6 +84,21 @@ class Project:
         self.warnings = list(self.tl.warnings)
         self.cams = self._scan_video()
         self.mics = self._scan_audio()
+
+    def use(self, parts: Optional[Sequence[dict]], zero: int = 0) -> None:
+        """Куски мультикама на таймлайне: о монтаже за их пределами ни считать, ни предупреждать незачем."""
+        tick, rows = self.tl.ticks_per_frame, []
+        for p in parts or ():
+            a, n = int(p["in"]), int(p["end"]) - int(p["start"])
+            if zero and a >= zero and a + n > int(self.tl.duration * TPS) + tick:
+                a -= zero
+            rows.append((max(0, int(a // tick)), min(self.tl.frames, int(round((a + n) / tick)))))
+        self.used = None
+        for a, b in sorted(r for r in rows if r[1] > r[0]):
+            if self.used and a <= self.used[-1][1] + 1:
+                self.used[-1] = (self.used[-1][0], max(b, self.used[-1][1]))
+            else:
+                self.used = (self.used or []) + [(a, b)]
 
     # ------------------------------------------------------------------ что лежит в секвенции
     def _scan_video(self) -> List[dict]:
@@ -226,7 +243,7 @@ class Project:
         cp = media.cache_path("who", sig) + ".json"
         try:
             with open(cp, encoding="utf-8") as fh:
-                return json.load(fh)
+                return _roaming(json.load(fh), K)
         except (OSError, ValueError):
             pass
         try:
@@ -241,6 +258,7 @@ class Project:
             _one_each(res, K)
             with open(cp, "w", encoding="utf-8") as fh:
                 json.dump(res, fh)
+            _roaming(res, K)
         except faces.NoFaces as e:
             res = {f"V{c}": {"role": "", "sure": 0.0, "why": str(e)} for c in cams}
         except media.MediaError as e:
@@ -252,7 +270,7 @@ class Project:
         cams = [c for c in self.cams if c["kind"] == "camera"]
         res = {c["id"]: (found.get(c["id"]) or {}).get("role", "") for c in cams}
         blank = [i for i, r in res.items() if not r]
-        shown = {p for r in res.values() if r.startswith("S") for p in r.split("+")}
+        shown = {p for r in res.values() if r.startswith("S") for p in re.split(r"[+/]", r)}
         left = [f"S{k + 1}" for k in range(K) if f"S{k + 1}" not in shown]
         if blank and "wide" not in res.values() and len(blank) > len(left):
             res[blank.pop(0 if len(blank) != 3 or K != 2 else 1)] = "wide"      # привычный порядок: человек — общий — человек
@@ -313,13 +331,14 @@ class Project:
             role = (cfg.get("cams") or {}).get(c["id"], "ignore") or "ignore"
             if role == "ignore":
                 continue
-            sees = tuple(range(K)) if role in ("wide", "all") else tuple(sorted({int(p[1:]) - 1 for p in role.split("+") if re.fullmatch(r"S\d+", p)} & set(range(K))))
+            sees = tuple(range(K)) if role in ("wide", "all") else tuple(sorted({int(p[1:]) - 1 for p in re.split(r"[+/]", role) if re.fullmatch(r"S\d+", p)} & set(range(K))))
             if not sees:
                 res.warnings.append(f"{c['id']}: выбран человек, которого нет среди микрофонов — камера не участвует")
                 continue
-            close = role == "all" or (role != "wide" and (len(sees) < K or K == 1))
+            roam = role == "all" or "/" in role
+            close = roam or (role != "wide" and (len(sees) < K or K == 1))
             tr = self.tl.vtrack(c["index"])
-            cam = plan.Cam(c["index"], sees, close, [(a / self.tl.fps, b / self.tl.fps) for a, b in tr.coverage()])
+            cam = plan.Cam(c["index"], sees, close, [(a / self.tl.fps, b / self.tl.fps) for a, b in tr.coverage()], roam=roam and len(sees) > 1)
             if look_on and c["index"] in self.looks:
                 cam.bad, why = picture.badness(self.looks[c["index"]], close, cfg.get("look") or {})
                 cam.bad = _fit(cam.bad, v.on.shape[1])
@@ -416,6 +435,26 @@ def _one_each(found: Dict[str, dict], K: int) -> None:
             have[s] = [v]
 
 
+def _roaming(found: Dict[str, dict], K: int) -> Dict[str, dict]:
+    """Камера, за которой стоит оператор. В кадре одно лицо, но губы шевелятся в такт то одному, то другому голосу — значит,
+    её переводят с человека на человека. Раз она уже ходит по людям, ей достаются и те, у кого своей камеры нет."""
+    loud = max([max(d["lips"]) for d in found.values() if d.get("lips")] or [0.0])
+    if K < 3 or loud <= 0:
+        return found
+    for v, d in found.items():
+        x = d.get("lips") or []
+        if len(x) != K or not 0 < (d.get("faces") or 0) < 2 or max(x) < 0.45 * loud or not re.fullmatch(r"S\d+|all", d["role"]):
+            continue
+        who = {k for k in range(K) if x[k] >= 0.4 * max(x)}
+        if len(who) < 2:
+            continue
+        own = {int(q["role"][1:]) - 1 for w, q in found.items() if w != v and re.fullmatch(r"S\d+", q["role"]) and q["sure"] >= 0.35}
+        who |= set(range(K)) - own
+        d["role"] = "all" if len(who) == K else "/".join(f"S{k + 1}" for k in sorted(who))
+        d["sure"] = 0.5
+    return found
+
+
 def _punch_in(segs: List[plan.Seg], where: Sequence[Tuple[float, float]], zoom: float) -> None:
     """Лёгкий наезд на сильной фразе: только если в этот момент в кадре тот, кто её говорит."""
     for a, b in where:
@@ -466,12 +505,18 @@ class Result:
         gap = float(self.cfg.get("cut_pauses") or 0)
         if gap > 0:
             self.remove = self._pauses(gap)
-        blind = sum(s.f1 - s.f0 for s in self.shots if s.cam is None) / fps
+        blind = sum(b - a for s in self.shots if s.cam is None for a, b in self._inside(s.f0, s.f1)) / fps
         if blind > 0.5:
             self.warnings.append(f"{blind:.0f} с не снимала ни одна камера — там будет чёрный кадр")
         for k, name in enumerate(self.names):
             if self.v.on[k].sum() > 3 * RATE and not any(k in c.sees for c in self.cams):
                 self.warnings.append(f"{name}: нет ни одной камеры")
+
+    def _inside(self, a: int, b: int) -> List[Tuple[int, int]]:
+        """Какая часть кадров [a, b) есть на таймлайне."""
+        if self.pr.used is None:
+            return [(a, b)]
+        return [(max(a, x), min(b, y)) for x, y in self.pr.used if x < b and y > a]
 
     def _pauses(self, gap: float) -> List[Tuple[int, int]]:
         """Паузы длиннее gap секунд: по краям оставляем чуть воздуха."""
@@ -498,19 +543,22 @@ class Result:
     def stats(self) -> dict:
         fps = self.pr.tl.fps
         keep = self.pr.tl.frames - self.gone(self.pr.tl.frames)
-        total = max(1, self.pr.tl.frames) / fps
+        used = self._inside(0, self.pr.tl.frames)
+        total = max(1, sum(b - a for a, b in used)) / fps
+        shown = [(s, b - a) for s in self.shots for a, b in self._inside(s.f0, s.f1)]
         wides = {c.index for c in self.cams if not c.close}
         share: Dict[str, float] = {}
-        for s in self.shots:
+        for s, n in shown:
             if s.cam is not None:
-                share[f"V{s.cam}"] = share.get(f"V{s.cam}", 0) + (s.f1 - s.f0) / fps
-        lens = [(s.f1 - s.f0) / fps for s in self.shots]
-        talk = [float(self.v.on[k].sum() / RATE) for k in range(self.v.n)]
-        return {"cuts": max(0, len(self.shots) - 1), "avg": round(float(np.mean(lens)), 1) if lens else 0,
-                "per_min": round(max(0, len(self.shots) - 1) / (total / 60), 1), "duration": round(total, 1), "result": round(keep / fps, 1),
+                share[f"V{s.cam}"] = share.get(f"V{s.cam}", 0) + n / fps
+        lens = [n / fps for _, n in shown]
+        talk = [float(sum(self.v.on[k][int(a / fps * RATE):int(b / fps * RATE)].sum() for a, b in used) / RATE) for k in range(self.v.n)]
+        cuts = max(0, len(shown) - max(1, len(used)))
+        return {"cuts": cuts, "avg": round(float(np.mean(lens)), 1) if lens else 0,
+                "per_min": round(cuts / (total / 60), 1), "duration": round(total, 1), "result": round(keep / fps if self.pr.used is None else total, 1),
                 "removed": round(self.gone(self.pr.tl.frames) / fps, 1),
                 "cams": {k: round(x / total, 3) for k, x in share.items()}, "wide": round(sum(x for k, x in share.items() if int(k[1:]) in wides) / total, 3),
-                "reactions": sum(s.kind == "reaction" for s in self.shots), "talk": [round(t / (sum(talk) or 1), 3) for t in talk], "names": self.names}
+                "reactions": sum(s.kind == "reaction" for s, _ in shown), "talk": [round(t / (sum(talk) or 1), 3) for t in talk], "names": self.names}
 
     def checks(self, limit: int = 40) -> List[dict]:
         """Места, которые стоит посмотреть глазами: сначала важные, потом по времени."""
@@ -536,13 +584,14 @@ class Result:
                 res.append((1, i / RATE, s.f1 / fps, f"V{s.cam}: похоже, {picture.WHY[int(np.bincount(w).argmax())] if len(w) else 'брак картинки'}"))
         for a, b, text in self.notes:
             res.append((0 if text.startswith("✂") else 2, a, b, text))
-        res.sort()
+        res = sorted(r for r in res if self._inside(int(r[1] * fps), max(int(r[1] * fps) + 1, int(r[2] * fps))))
         res = sorted(res[:limit], key=lambda x: x[1])
         return [{"t0": round(a, 2), "t1": round(b, 2), "text": text, "level": lvl} for lvl, a, b, text in res]
 
     def view(self) -> dict:
         fps = self.pr.tl.fps
-        return {"shots": [[round(s.f0 / fps, 3), round(s.f1 / fps, 3), s.cam or 0, s.kind, s.who, round(s.zoom, 3)] for s in self.shots],
+        return {"used": [[round(a / fps, 2), round(b / fps, 2)] for a, b in self.pr.used] if self.pr.used else None,
+                "shots": [[round(s.f0 / fps, 3), round(s.f1 / fps, 3), s.cam or 0, s.kind, s.who, round(s.zoom, 3)] for s in self.shots],
                 "lanes": self.lanes(), "stats": self.stats(), "checks": self.checks(), "warnings": self.warnings, "best": self.best,
                 "style": self.st.dict(), "pauses": [[round(a / fps, 2), round(b / fps, 2)] for a, b in self.remove]}
 

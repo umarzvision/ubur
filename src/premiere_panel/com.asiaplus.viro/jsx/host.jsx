@@ -315,21 +315,44 @@ var ubur_do = {
         return { ok: true, done: n };
     },
 
-    // Сохранить и закрыть проект, чтобы движок вписал ракурсы в файл
-    close: function () {
-        var path = app.project.path;
-        if (!path || !/\.prproj$/i.test(path)) return ubur_fail("Проект ещё ни разу не сохраняли. Сохраните его и повторите.");
-        app.project.save();
-        app.project.closeDocument(0, 0);
-        return { ok: true, path: path };
+    /* Подменить открытый проект файлом fresh, где уже вписаны ракурсы.
+       Закрывать последний открытый проект нельзя: Premiere вместе с ним выгружает панели, и открыть проект обратно уже некому.
+       Поэтому сначала открываем новый файл рядом с прежним проектом, проверяем, и только потом закрываем прежний.
+       Всё — одним вызовом: он дойдёт до конца, даже если Premiere перезагрузит панель посередине. */
+    swap: function (p) {
+        var main = null, i, fresh, freshPath, ok = false, file = new File(p.path), src = new File(p.fresh);
+        ubur_mem.sets = {};
+        for (i = 0; i < app.projects.numProjects; i++) if (app.projects[i].path === p.path) main = app.projects[i];
+        if (!main) return ubur_fail("Проект уже закрыт или переименован.");
+        app.openDocument(p.fresh, true, true, true, true);
+        fresh = app.project;
+        if (!fresh || fresh.path === p.path) return ubur_fail("Premiere не открыл проект с новыми ракурсами. Ваш проект не тронут.");
+        freshPath = fresh.path;
+        if (!ubur_seq(p.id)) {
+            fresh.closeDocument(0, 0);
+            return ubur_fail("В проекте с новыми ракурсами не нашлась секвенция. Ваш проект не тронут.");
+        }
+        main.closeDocument(0, 0);
+        ok = src.copy(p.path);
+        file = new File(p.path);
+        if (!ok || !file.exists || file.length !== src.length) {
+            if (p.backup) new File(p.backup).copy(p.path);
+            return { ok: false, keep: true, error: "Не получилось записать файл проекта. Готовый монтаж открыт как отдельный проект: " + freshPath };
+        }
+        app.openDocument(p.path, true, true, true, true);
+        if (!app.project || app.project.path === freshPath)
+            return { ok: false, keep: true, error: "Premiere не открыл проект обратно. Готовый монтаж открыт как отдельный проект: " + freshPath };
+        for (i = app.projects.numProjects - 1; i >= 0; i--) if (app.projects[i].path === freshPath) { app.projects[i].closeDocument(0, 0); break; }
+        try { src.remove(); } catch (e) {}
+        var s = ubur_seq(p.id);
+        if (s) { app.project.openSequence(s.sequenceID); app.project.activeSequence = s; }
+        return { ok: true, found: !!s, name: s ? s.name : "", path: app.project.path };
     },
 
-    open: function (p) {
-        ubur_mem.sets = {};
-        if (!app.openDocument(p.path, true, true, true, true)) return ubur_fail("Premiere не открыл проект обратно. Откройте его сами: " + p.path);
-        var s = p.id ? ubur_seq(p.id) : null;
-        if (s) ubur_show(s.sequenceID);
-        return { ok: true, found: !!s, name: s ? s.name : "" };
+    // Есть ли в открытом проекте такая секвенция
+    has: function (p) {
+        var s = app.project ? ubur_seq(p.id) : null;
+        return { ok: true, found: !!s, project: app.project ? app.project.path || "" : "" };
     },
 
     marks: function (p) {

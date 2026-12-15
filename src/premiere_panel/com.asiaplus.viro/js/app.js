@@ -6,10 +6,18 @@
   var S = window.uBurStrip, cep = window.__adobe_cep__, mock = !cep && window.uBurMock;
 
   // ---------------------------------------------------------------- мелочи
-  var lines = [];
+  var lines = [], unsaved = [];
+  function stampNow() { var d = new Date(), z = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + " " + d.toTimeString().slice(0, 8); }
+  function flush() {                                       // тот же журнал, что у движка: панель могут закрыть, а файл останется
+    if (mock || !req || !core || !core.st.hello || !unsaved.length) return;
+    try { req("fs").appendFileSync(core.st.hello.log, unsaved.join("\n") + "\n"); } catch (e) {}
+    unsaved = [];
+  }
   function log(m) {
     lines.push(new Date().toTimeString().slice(0, 8) + "  " + m);
     if (lines.length > 400) lines.shift();
+    unsaved.push(stampNow() + " панель: " + m);
+    flush();
     var el = $("#log"); el.textContent = lines.join("\n"); el.scrollTop = 1e9;
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
@@ -77,7 +85,7 @@
     var r = {}, c = cfg() || { cams: {} };
     for (var v in c.cams) {
       var role = c.cams[v], sees = (role.match(/S\d+/g) || []).map(function (s) { return +s.slice(1) - 1; });
-      r[v] = { wide: role === "wide" || (sees.length > 1 && sees.length >= K()), who: sees, all: role === "all" };
+      r[v] = { wide: role === "wide" || (sees.length > 1 && sees.length >= K()), who: sees, all: role === "all" || /\//.test(role) };
     }
     return r;
   }
@@ -190,17 +198,20 @@
   }
 
   // ---------------------------------------------------------------- кто где
+  function rest(n, not) { var r = []; for (var i = 0; i < n; i++) if (i !== not) r.push("S" + (i + 1)); return r.join("/"); }
   function roleOptions(now) {
     var n = K(), o = [["wide", "Общий"]], k, j;
     for (k = 0; k < n; k++) o.push(["S" + (k + 1), who(k)]);
     if (n > 2) for (k = 0; k < n; k++) for (j = k + 1; j < n; j++) o.push(["S" + (k + 1) + "+S" + (j + 1), who(k) + " и " + who(j)]);
     if (n > 1) o.push(["all", "Кто говорит"]);
+    if (n > 2) for (k = 0; k < n; k++) o.push([rest(n, k), "Кто говорит, кроме: " + who(k)]);
+    if (!o.some(function (x) { return x[0] === now; }) && /^S\d/.test(now)) o.push([now, "Кто говорит: " + now.split("/").map(function (s) { return who(+s.slice(1) - 1); }).join(", ")]);
     o.push(["ignore", "Не брать"]);
     return o.map(function (x) { return "<option value='" + x[0] + "'" + (x[0] === now ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("");
   }
   function tint(role) {
     var sees = (String(role).match(/S\d+/g) || []);
-    return role === "wide" ? S.WIDE : role === "all" ? "#ececef" : sees.length ? S.PEOPLE[(+sees[0].slice(1) - 1) % 8] : "#2a2a31";
+    return role === "wide" ? S.WIDE : role === "all" || /\//.test(role) ? "#ececef" : sees.length ? S.PEOPLE[(+sees[0].slice(1) - 1) % 8] : "#2a2a31";
   }
   function shareText(k) {
     var c = cfg(), own = Object.keys(c.mics || {}).filter(function (i) { return c.mics[i] === k + 1; })[0] || Object.keys(c.mics || {}).filter(function (i) { return c.mics[i]; })[0], v = st.view;
@@ -479,13 +490,13 @@
       (r.notes || []).map(function (n) { return "<div class='note'>" + esc(n) + "</div>"; }).join("") +
       (c.length ? "<div class='hint' style='margin-top:9px'>Взгляните на " + many(c.length, "место", "места", "мест") + " — щелчок перенесёт туда:</div><ul class='spots'>" +
         c.map(function (x, i) { return "<li data-i='" + i + "'><b>" + S.tc(x.t0) + "</b><span>" + esc(x.text) + "</span></li>"; }).join("") + "</ul>" : "<div class='hint'>Сомнительных мест не нашёл.</div>") +
-      "<div class='acts'><button class='btn' id='dUndo'>Отменить</button><button class='btn' id='dDice'>Другой вариант</button>" + (ui.talked ? "<button class='btn' id='dSrt'>Субтитры .srt</button>" : "") + "</div>";
+      "<div class='acts'><button class='btn' id='dUndo'>Отменить</button>" + (r.restored ? "" : "<button class='btn' id='dDice'>Другой вариант</button>") + (ui.talked && !r.restored ? "<button class='btn' id='dSrt'>Субтитры .srt</button>" : "") + "</div>";
     $$("#done .spots li").forEach(function (li) { li.onclick = function () { core.go(r.id, c[+li.dataset.i].t0).catch(function (e) { log(e.message); }); }; });
     $("#dUndo").onclick = async function () {
       this.disabled = true;
       try { await core.undo(); log("Отменено: «" + r.name + "» удалена"); ui.phase = "ready"; show("#done", false); paintBar(); } catch (e) { oops(e, "Отмена"); this.disabled = false; }
     };
-    $("#dDice").onclick = async function () { var o = cfg().opts; o.variant = (o.variant || 1) + 1; await core.plan(cfg()); paintPlan(); cut(); };
+    if ($("#dDice")) $("#dDice").onclick = async function () { var o = cfg().opts; o.variant = (o.variant || 1) + 1; await core.plan(cfg()); paintPlan(); cut(); };
     if ($("#dSrt")) $("#dSrt").onclick = srt;
   }
   function go(t) {
@@ -615,6 +626,11 @@
     }, function (e) { oops(e, "Движок"); });
     await poll();
     setInterval(poll, 1500);
+    if (!mock) core.unfinished().then(function (r) {
+      flush();
+      if (!r) return;
+      ui.phase = "idle"; log("✓ «" + r.name + "» готова. Premiere перезагрузил панель, пока менялся проект"); paintDone();
+    }, function (e) { log(e.message); });
     if (mock && mock.play) mock.play({ read: read, cut: cut, ui: ui, $: $ });
   }
   boot();

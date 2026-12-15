@@ -17,7 +17,7 @@
       return deps.evalES('ubur("' + name + '",' + arg + ")").then(function (r) {
         var j;
         try { j = JSON.parse(r); } catch (e) { throw new Error("Premiere не ответил на «" + name + "»: " + String(r).slice(0, 200)); }
-        if (!j.ok) throw new Error(j.error || "Ошибка Premiere");
+        if (!j.ok) { var e2 = new Error(j.error || "Ошибка Premiere"); e2.keep = !!j.keep; throw e2; }
         return j;
       });
     }
@@ -52,7 +52,7 @@
       await host("xml", { id: target, path: xml });
       check();
       var key = (info.project || "") + "|" + target;
-      var desc = await ask("open", { xml: xml, key: key, media_dirs: st.media });
+      var desc = await ask("open", { xml: xml, key: key, media_dirs: st.media, parts: info.multicam ? info.multicam.parts : null, zero: info.multicam ? info.multicam.zero : "0" });
       if (was && ids(was.desc) === ids(desc)) desc.saved = was.cfg;             // перечитываем ту же секвенцию — правки человека остаются
       st.info = info; st.xml = xml; st.key = key; st.desc = desc; st.result = null; st.view = null; fallen = false;
       if (info.multicam) log("Мультикам: «" + info.multicam.name + "», кусков на таймлайне: " + info.multicam.parts.length);
@@ -77,7 +77,7 @@
     async function revive() {
       if (!fallen || !st.xml) return;
       fallen = false;
-      await engine.call("open", { xml: st.xml, key: st.key, media_dirs: st.media });
+      await engine.call("open", { xml: st.xml, key: st.key, media_dirs: st.media, parts: st.info.multicam ? st.info.multicam.parts : null, zero: st.info.multicam ? st.info.multicam.zero : "0" });
       await engine.call("prepare", { cfg: st.cfg });
       log("Движок перезапущен");
     }
@@ -193,7 +193,7 @@
       var mc = st.info.multicam, track = mc ? mc.track : 0;
       if (!st.info.file) throw new Error("Для мультикама проект должен быть обычным файлом .prproj. Сохраните проект или выберите «Слоями».");
       say("Делаю копию секвенции", 0.03);
-      var copy = await host("copy", { id: st.info.id, name: name(), nest: !mc, save: true }), closed = null;
+      var copy = await host("copy", { id: st.info.id, name: name(), nest: !mc, save: true });
       try {
         var on = await host("angleOn", { id: copy.id, track: track });
         if (!on.on) throw new Error("Premiere не включил мультикам на клипе. Включите его сами: правой кнопкой по клипу → Multi-Camera → Enable.");
@@ -205,27 +205,46 @@
         var zoom = A.pieces.filter(function (p) { return p[3] > 1.001; }).map(function (p) { return [String(Math.round((Number(p[0]) + Number(p[1])) / 2)), p[3]]; });
         if (zoom.length) await host("zoom", { id: copy.id, track: track, at: zoom });
         check();
-        say("Сохраняю и закрываю проект", 0.7);
-        closed = await host("close");
-        var set, fault = null;
-        try {
-          set = await engine.call("patch", { project: closed.path, seq: copy.id, track: track, pieces: A.pieces.map(function (p) { return p.slice(0, 3); }) },
-            function (m, p) { say(m, 0.72 + 0.1 * p); });
-        } catch (e) { fault = e; }
-        say("Открываю проект снова", 0.85);
-        var back = await host("open", { path: closed.path, id: copy.id });
-        if (fault) throw fault;
-        if (!back.found) throw new Error("Проект открылся, но новая секвенция в нём не нашлась.");
-        log("Ракурсы вписаны: " + set.set + " кусков. Копия проекта до правки: " + set.backup);
-        await marks(copy.id, A.markers);
+        say("Сохраняю проект", 0.7);
+        var file = (await host("save")).path;
+        var set = await ask("patch", { project: file, seq: copy.id, track: track, pieces: A.pieces.map(function (p) { return p.slice(0, 3); }) },
+          function (m, p) { say(m, 0.72 + 0.1 * p); });
+        check();
         var notes = [];
         if (miss) notes.push("Premiere пропустил " + miss + " склеек из " + total + ": там остался соседний ракурс.");
         if (set.not_multicam) notes.push(set.not_multicam + " кусков без включённого мультикама — их ракурс не изменён.");
-        return { id: copy.id, name: copy.name, stats: A.stats, checks: A.checks, notes: notes, how: "multicam", backup: set.backup };
+        var done2 = { id: copy.id, name: copy.name, stats: A.stats, checks: A.checks, notes: notes, how: "multicam", backup: set.backup };
+        note({ project: file, back: st.info.id, result: done2 });        // если Premiere перезагрузит панель, она продолжит отсюда
+        say("Открываю проект с новыми ракурсами", 0.85);
+        var back;
+        try { back = await host("swap", { path: file, fresh: set.fresh, backup: set.backup, id: copy.id }); } finally { note(null); }
+        if (!back.found) throw new Error("Проект открылся, но новая секвенция в нём не нашлась.");
+        log("Ракурсы вписаны: " + set.set + " кусков. Копия проекта до правки: " + set.backup);
+        await marks(copy.id, A.markers);
+        return done2;
       } catch (e) {
-        try { await host("remove", { id: copy.id, back: st.info.id }); } catch (e2) {}
+        if (!e.keep) try { await host("remove", { id: copy.id, back: st.info.id }); } catch (e2) {}
         throw e;
       }
+    }
+
+    // Записка самому себе на случай, если Premiere перезагрузит панель, пока меняется проект
+    function noteFile() { return path.join(st.hello.work, "pending.json"); }
+    function note(d) {
+      try { if (d) { d.at = Date.now(); fs.writeFileSync(noteFile(), JSON.stringify(d)); } else fs.unlinkSync(noteFile()); } catch (e) {}
+    }
+    async function unfinished() {
+      await hello();
+      var d;
+      try { d = JSON.parse(fs.readFileSync(noteFile(), "utf8")); } catch (e) { return null; }
+      if (Date.now() - d.at > 3600e3) { note(null); return null; }
+      var h = await host("has", { id: d.result.id });
+      if (!h.project) return null;                                   // проект ещё не открыт — подождём
+      note(null);
+      if (!h.found || h.project !== d.project) return null;
+      st.info = { id: d.back, name: d.result.name, project: d.project };
+      st.result = Object.assign(d.result, { back: d.back, layout: "multicam", restored: true });
+      return st.result;
     }
 
     async function undo() {
@@ -262,7 +281,7 @@
       return { path: r.path, lines: r.lines };
     }
 
-    return { st: st, host: host, hello: hello, read: read, plan: plan, listen: listen, who: who, look: look, talk: talk, cut: cut, undo: undo, sync: sync, srt: srt,
+    return { st: st, host: host, hello: hello, read: read, plan: plan, listen: listen, who: who, look: look, talk: talk, cut: cut, undo: undo, unfinished: unfinished, sync: sync, srt: srt,
              stop: stop, dropLook: function () { drop(look); }, dropTalk: function () { drop(talk); },
              active: function () { return host("active"); }, picked: function () { return host("picked").then(function (r) { return r.files; }); },
              go: function (id, t) { return host("go", { id: id, t: t }); },

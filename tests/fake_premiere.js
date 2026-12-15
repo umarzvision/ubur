@@ -140,7 +140,19 @@ class Project {
     this.saved++;
     return true;
   }
-  closeDocument() { this.app.closed = this; this.app.project = undefined; return 0; }
+  closeDocument() {                                          // закрыли последний проект — Premiere выгружает и панели
+    this.app.open = this.app.open.filter(p => p !== this);
+    this.app.project = this.app.open[this.app.open.length - 1];
+    if (!this.app.open.length) this.app.dead = true;
+    return 0;
+  }
+  copyTo(file) {
+    const pr = new Project(this.app, file), twin = new Map();
+    this.seqs.forEach(s => { const n = new Seq(pr, s.name, Number(s.timebase)); n.sequenceID = s.sequenceID; n.zeroPoint = s.zeroPoint; n.marks = s.marks.slice(); twin.set(s, n); pr.seqs.push(n); });
+    const item = i => (i && i.seq ? (twin.get(i.seq) || i.seq).projectItem : i);
+    this.seqs.forEach(s => ["v", "a"].forEach(k => { twin.get(s)[k] = s[k].map(t => { const n = new Track(t.name); n.row = t.row.map(c => { const d = new Clip(c); d.projectItem = item(c.projectItem); return d; }); return n; }); }));
+    return pr;
+  }
 }
 
 // ------------------------------------------------------------------ сборка
@@ -149,9 +161,11 @@ function make(opts) {
   const app = { version: "26.0.0", build: "72", log: [] };
   app.project = new Project(app, opts.file);
   app.enableQE = () => {};
+  app.open = [app.project];
+  app.projects = list(() => app.open, "numProjects");
   app.openDocument = p => {
-    const pr = app.closed;
-    if (!pr || pr.path !== p) return false;
+    if (opts.noOpen && opts.noOpen(p) || app.open.some(x => x.path === p)) return false;
+    const pr = app.open[0].copyTo(p);
     const x = zlib.gunzipSync(fs.readFileSync(p)).toString("utf8");                  // ракурсы — из файла, как у настоящего
     const get = (tag, id) => { const i = x.indexOf(`<${tag} ObjectID="${id}"`); return x.slice(i, x.indexOf(`</${tag}>`, i)); };
     pr.seqs.forEach(s => s.v.forEach((t, i) => {
@@ -162,7 +176,7 @@ function make(opts) {
         c.mc = /<IsMulticam>true/.test(vc); c.angle = Number((vc.match(/<SelectedTrackIndex>(\d+)/) || [0, 0])[1]);
       });
     }));
-    pr.activeSequence = pr.seqs[0]; app.project = pr; app.reopened = (app.reopened || 0) + 1;
+    pr.activeSequence = pr.seqs[0]; app.project = pr; app.open.push(pr); app.reopened = (app.reopened || 0) + 1;
     return true;
   };
   app.getCurrentProjectViewSelection = () => opts.picked || [];
@@ -185,13 +199,14 @@ function make(opts) {
     } };
   } } };
   class Time { getFormatted(rate) { const frame = Number(rate.ticks), fps = Math.round(TPS / frame), f = Math.round(Number(this.ticks) / frame), z = n => String(n).padStart(2, "0"), s = Math.floor(f / fps); return [z(Math.floor(s / 3600)), z(Math.floor(s / 60) % 60), z(s % 60), z(f % fps)].join(":"); } }
-  class File { constructor(p) { this.p = p; } get exists() { return fs.existsSync(this.p); } get fsName() { return this.p; } }
+  class File { constructor(p) { this.p = p; } get exists() { return fs.existsSync(this.p); } get fsName() { return this.p; } get length() { return fs.existsSync(this.p) ? fs.statSync(this.p).size : 0; }
+    copy(to) { if (opts.noCopy) return false; fs.copyFileSync(this.p, to); return true; } remove() { fs.unlinkSync(this.p); return true; } }
 
   // Скрипт исполняем так же, как панель: одной строкой, без не-латинских букв
   const ctx = vm.createContext({ app, qe, Time, File, ProjectItemType: { BIN: 2, ROOT: 3, CLIP: 1 } });
   const host = fs.readFileSync(path.join(__dirname, "../src/premiere_panel/com.asiaplus.viro/jsx/host.jsx"), "utf8");
   vm.runInContext(host.replace(/[^\x00-\x7f]/g, c => "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4)), ctx);
-  return { app, evalES: code => new Promise((ok, no) => { try { ok(String(vm.runInContext(code, ctx))); } catch (e) { ok("EvalScript error. " + e.message); } }),
+  return { app, evalES: code => new Promise((ok, no) => { if (app.dead) return; try { const r = vm.runInContext(code, ctx); if (!app.dead) ok(String(r)); } catch (e) { ok("EvalScript error. " + e.message); } }),
     open: xml => { const s = fromXML(app.project, xml); app.project.seqs.push(s); app.project.activeSequence = s; return s; } };
 }
 
