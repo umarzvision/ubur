@@ -193,7 +193,8 @@ def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[f
     ts, lab, cen = group(sig)
     bl = blocks(tl, cam, ts, lab)
     name = names(who(bl, 0.4, 0.75), cen)
-    if len({k for k in name.values() if k >= 0}) > 1:             # камеру водят: точнее находим переводы — делением пополам
+    alien = any(name.get(j, -1) < 0 and all(_far(cen[j], cen[q]) > 1.5 * SAME for q, k in name.items() if k >= 0) for j in set(lab.tolist()))
+    if len({k for k in name.values() if k >= 0}) > 1 or alien:    # камеру водят: точнее находим переводы — делением пополам
         for n in range(5):
             mid = [(a + b) / 2 for a, b, x, y in zip(ts, ts[1:], lab, lab[1:]) if x != y and 1.5 < b - a < 2 * step]
             if not mid or len(mid) > 300:
