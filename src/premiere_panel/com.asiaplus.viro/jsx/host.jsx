@@ -88,10 +88,10 @@ function ubur_sourceOf(item) {
 /* Новая секвенция, где src лежит одним клипом целиком. Если на исходной стоят отметки входа и выхода, Premiere вкладывает только
    кусок между ними, поэтому на это время отметки снимаем, а потом возвращаем. И проверяем, что легло всё. */
 function ubur_nest(src, name) {
-    var item = src.projectItem, marks = null, s = null, before = ubur_ids(), i, k, c, whole = Number(src.end), clip;
+    var item = src.projectItem, marks = null, s = null, before = ubur_ids(), i, k, c, whole = Number(src.end), clip, was = null;
     for (k = 0; k < 2 && !clip; k++) {
         try {
-            if (k === 0) { item.clearInPoint(); item.clearOutPoint(); }
+            if (k === 0) { try { was = [item.getInPoint().ticks, item.getOutPoint().ticks]; } catch (e0) {} item.clearInPoint(); item.clearOutPoint(); }
             else { marks = [src.getInPoint(), src.getOutPoint()]; src.setInPoint(0); src.setOutPoint(whole / UBUR_TPS); }
         } catch (e) {}
         s = app.project.createNewSequenceFromClips(name, [item], app.project.getInsertionBin());
@@ -105,6 +105,7 @@ function ubur_nest(src, name) {
         if (c && c.numItems && Number(c[0].start.ticks) < UBUR_TPS && Number(c[0].end.ticks) - Number(c[0].start.ticks) > 0.97 * whole) clip = c[0];
         else if (s) { app.project.deleteSequence(s); s = null; }
     }
+    if (was && Number(was[1]) - Number(was[0]) < 0.97 * whole) { try { item.setInPoint(was[0], 4); item.setOutPoint(was[1], 4); } catch (e3) {} }
     return s;
 }
 

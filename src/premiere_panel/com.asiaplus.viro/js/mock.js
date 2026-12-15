@@ -23,9 +23,9 @@
   function view(c) { return { shots: D.shots, lanes: D.lanes, stats: D.stats, checks: state === "ready" ? [] : checks, warnings: [], pauses: [] }; }
 
   window.uBurMock = {
-    updater: { localVersion: function () { return "4.0.2"; }, check: function () { return Promise.resolve({ available: false, latest: "4.0.2" }); } },
+    updater: { localVersion: function () { return "4.0.3"; }, check: function () { return Promise.resolve({ available: false, latest: "4.0.3" }); } },
     core: function () {
-      var st = { hello: { version: "4.0.2", python: "3.12", system: "Демо", keys: { elevenlabs: state === "smart", claude: state === "smart" }, styles: styles }, info: null, desc: null, cfg: null, found: {}, who: {}, thumbs: {}, view: null, result: null };
+      var st = { hello: { version: "4.0.3", python: "3.12", system: "Демо", keys: { elevenlabs: state === "smart", claude: state === "smart" }, styles: styles }, info: null, desc: null, cfg: null, found: {}, who: {}, thumbs: {}, view: null, result: null };
       var api = {
         st: st, host: function () { return Promise.resolve({ ok: true }); }, hello: function () { return Promise.resolve(st.hello); },
         active: function () { return Promise.resolve(state === "empty" || state === "sync" ? { id: "" } : st.result ? { id: "s2", name: "Подкаст_07 — Далер — uBur" } : { id: info.id, name: info.name, end: info.end }); },

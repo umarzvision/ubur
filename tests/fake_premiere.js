@@ -35,6 +35,10 @@ class Item {
   constructor(name, media, seq) { this.name = name; this.media = media || ""; this.seq = seq || null; this.nodeId = "n" + ++uid; this.type = 1; }
   getMediaPath() { return this.media; }
   isSequence() { return !!this.seq; }
+  getInPoint() { return { ticks: String((this.marks || [0])[0] * TPS) }; }
+  getOutPoint() { return { ticks: this.marks ? String(this.marks[1] * TPS) : this.seq.end }; }
+  setInPoint(t) { this.marks = [Number(t) / TPS, 1e9]; }
+  setOutPoint(t) { this.marks[1] = Number(t) / TPS; }
   clearInPoint() { this.marks = null; }
   clearOutPoint() { this.marks = null; }
   isMulticamClip() { return false; }

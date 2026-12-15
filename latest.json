@@ -1,8 +1,8 @@
 {
- "version": "4.0.2",
- "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.2.zip",
- "sha256": "f84be1e5d99b3f149ea6b84f93a04603fe655ef476946bb6b5e52dee088e978f",
+ "version": "4.0.3",
+ "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.3.zip",
+ "sha256": "fdef9d59c8aa2062e351e839517c5d922a005cb78d6adb65426e9491be25760b",
  "setup": "https://github.com/umarzvision/ubur/raw/main/uBur_Setup.exe",
  "dmg": "https://github.com/umarzvision/ubur/raw/main/uBur.dmg",
- "notes": "uBur теперь знает, кто в кадре в каждую минуту, даже если оператор водит камеру по гостям: чужих лиц почти не остаётся. «Обычный» ближе к ручному монтажу."
+ "notes": "Разбор камер в несколько раз быстрее, шкала движется. «Мультикам» берёт запись целиком, даже если на ней стоят отметки входа и выхода."
 }

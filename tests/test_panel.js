@@ -137,7 +137,7 @@ const tests = {
       const r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id), row = s.v[0].row;
       assert(Math.max(...row.map(c => c.b)) - Math.min(...row.map(c => c.a)) > 0.97 * Number(w.seq.end), where + ": вложена не вся запись");
       assert.strictEqual(row.length, r.stats.cuts + 1, where);
-      if (where === "секвенция") assert.deepStrictEqual(w.seq.seqMarks, [5, 9]);
+      assert.deepStrictEqual(where === "секвенция" ? w.seq.seqMarks : w.seq.projectItem.marks, [5, 9], "отметки вернулись");
       w.engine.stop();
     }
   },
