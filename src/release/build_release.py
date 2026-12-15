@@ -9,7 +9,8 @@
     uBur.dmg                            ← установщик для Mac
     releases/uBur_Setup_<v>.exe
     releases/uBur_update_<v>.zip        ← архив для обновления изнутри панели
-Версия берётся из version.json и прописывается в autocut_core.py и manifest.xml.
+Версия берётся из version.json и прописывается в manifest.xml. Перед сборкой прогоняются проверки (tests/).
+Нужны makensis и genisoimage: apt install nsis genisoimage; для значка — pip install pillow.
 """
 from __future__ import annotations
 
@@ -20,19 +21,16 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PANEL = os.path.join(ROOT, "premiere_panel", "com.asiaplus.viro")
-SKIP_DIRS = {"__pycache__", ".viro_cache", "models", "release", "output", ".git"}
-SKIP_FILES = {"keys.json", "install_state.json", "update_local.json", "last_settings.json", "install_viro.bat"}
+SKIP_DIRS = {"__pycache__", ".viro_cache", ".pytest_cache", "models", "release", "output", ".git"}
+SKIP_FILES = {"keys.json", "install_state.json", "update_local.json", "last_settings.json", "install_viro.bat", "check.txt", ".DS_Store"}
 
 
 def sync_version(v: str) -> None:
-    p = os.path.join(ROOT, "autocut_core.py")
-    s = open(p, encoding="utf-8").read()
-    s = re.sub(r'^VERSION = "[^"]*"', f'VERSION = "{v}"', s, count=1, flags=re.M)
-    open(p, "w", encoding="utf-8").write(s)
     p = os.path.join(PANEL, "CSXS", "manifest.xml")
     s = open(p, encoding="utf-8").read()
     s = re.sub(r'ExtensionBundleVersion="[^"]*"', f'ExtensionBundleVersion="{v}"', s)
@@ -77,7 +75,7 @@ MAC_README = """uBur — установка на Mac
 3. Нажмите «Установить» и дождитесь окна «uBur установлен» (3–10 минут).
 4. Откройте Premiere Pro → Окно → Расширения → uBur.
 
-Дальше uBur обновляется сам: кнопка «Проверить обновления» внизу панели.
+Дальше uBur обновляется сам: о новой версии скажет панель.
 Журнал установки: ~/Library/Logs/Viro-install.log
 """
 
@@ -138,8 +136,13 @@ def main() -> None:
     ap.add_argument("--notes", default="")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(ROOT), "dist"))
     ap.add_argument("--no-exe", action="store_true")
+    ap.add_argument("--no-tests", action="store_true")
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
+    tests = os.path.join(os.path.dirname(ROOT), "tests")
+    if not a.no_tests and os.path.isdir(tests):
+        subprocess.run([sys.executable, "-m", "pytest", tests, "-q"], check=True)
+        subprocess.run(["node", os.path.join(tests, "test_panel.js")], check=True)
 
     v = json.load(open(os.path.join(ROOT, "version.json"), encoding="utf-8"))["version"]
     raw = f"https://raw.githubusercontent.com/{a.repo}/{a.branch}"

@@ -56,7 +56,7 @@
           if (res.statusCode !== 200) { res.resume(); return reject(new Error("Сервер ответил " + res.statusCode + " (" + url + ")")); }
           var chunks = [];
           res.on("data", function (c) { chunks.push(c); });
-          res.on("end", function () { resolve(Buffer.concat(chunks)); });
+          res.on("end", function () { resolve(deps.req("buffer").Buffer.concat(chunks)); });
           res.on("error", reject);
         });
         rq.setTimeout(60000, function () { rq.destroy(new Error("Нет ответа от сервера обновлений")); });

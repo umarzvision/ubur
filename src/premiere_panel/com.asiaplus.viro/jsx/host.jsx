@@ -1,266 +1,389 @@
-// uBur — ExtendScript (выполняется внутри Premiere Pro)
-// В ExtendScript Premiere нет JSON, поэтому строки собираем вручную.
+/* uBur — часть, которая работает внутри Premiere Pro (ExtendScript: это ES3, без JSON и без методов массивов).
 
-function vi_q(s) {
-    s = String(s);
-    return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
-}
-function vi_err(e) { return '{"ok":false,"error":' + vi_q(e.toString ? e.toString() : e) + '}'; }
+   Все расширения Premiere делят одну область имён, поэтому у каждой функции приставка ubur_.
+   Каждая возвращает строку JSON: {"ok":true,…} или {"ok":false,"error":"…"}.
 
-function vi_info() {
-    try {
-        var seq = app.project.activeSequence;
-        if (!seq) return '{"ok":false,"error":"Нет активной секвенции. Откройте секвенцию на таймлайне."}';
-        return '{"ok":true,"name":' + vi_q(seq.name) + ',"id":' + vi_q(seq.sequenceID) +
-            ',"v":' + seq.videoTracks.numTracks + ',"a":' + seq.audioTracks.numTracks +
-            ',"project":' + vi_q(app.project.path || "") + '}';
-    } catch (e) { return vi_err(e); }
-}
+   Длинную работу панель просит делать порциями: между порциями Premiere успевает дышать, а ход виден на шкале.
+   Исходная секвенция никогда не режется — только её копия.
 
-function vi_exportSeq(seq, path) {
-    var parent = new File(path).parent;
-    if (parent && !parent.exists) parent.create();
-    seq.exportAsFinalCutProXML(path, 1); // 1 = без диалогов
-    var f = new File(path);
-    if (!f.exists) throw "Premiere не записал XML";
-    return f.fsName;
-}
+   Мультикам: включить его на клипе умеет QE, а выбрать ракурс скриптом нельзя — ракурсы движок вписывает в закрытый файл
+   проекта. Этот приём подсмотрен в открытом проекте Arrow Switch (лицензия MIT). */
 
-function vi_export(path) {
-    try {
-        var seq = app.project.activeSequence;
-        if (!seq) return '{"ok":false,"error":"Нет активной секвенции"}';
-        return '{"ok":true,"path":' + vi_q(vi_exportSeq(seq, path)) + '}';
-    } catch (e) { return vi_err(e); }
-}
+var UBUR_TPS = 254016000000;
+var ubur_mem = { how: null, sets: {} };          // how — какой из способов резать сработал в этой версии Premiere
 
-function vi_seqIds() {
-    var ids = {};
-    for (var i = 0; i < app.project.sequences.numSequences; i++) ids[app.project.sequences[i].sequenceID] = true;
-    return ids;
-}
-
-function vi_import(path) {
-    try {
-        var before = vi_seqIds();
-        var ok = app.project.importFiles([path], true, app.project.getInsertionBin(), false);
-        var opened = "";
-        for (var i = app.project.sequences.numSequences - 1; i >= 0; i--) {
-            var s = app.project.sequences[i];
-            if (!before[s.sequenceID]) { app.project.openSequence(s.sequenceID); opened = s.name; break; }
-        }
-        return '{"ok":true,"imported":' + (ok ? "true" : "false") + ',"opened":' + vi_q(opened) + '}';
-    } catch (e) { return vi_err(e); }
-}
-
-// ------------------------------------------------------------------ Мультикам
-function vi_isMC(ti) {
-    try { return ti.projectItem && ti.projectItem.isMulticamClip(); } catch (e) { return false; }
-}
-
-// Исходная секвенция для клипа на таймлайне (мультикам или вложение)
-function vi_seqFor(pi) {
-    if (!pi) return null;
-    var byName = null;
-    for (var i = 0; i < app.project.sequences.numSequences; i++) {
-        var s = app.project.sequences[i];
-        try { if (s.projectItem && s.projectItem.nodeId === pi.nodeId) return s; } catch (e) {}
-        if (!byName && s.name === pi.name) byName = s;
+function ubur_json(v) {
+    if (v === null || v === undefined) return "null";
+    var t = typeof v, i, a = [];
+    if (t === "number") return isFinite(v) ? String(v) : "null";
+    if (t === "boolean") return String(v);
+    if (t === "string") {
+        return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t")
+            .replace(/[\x00-\x1f]/g, " ") + '"';
     }
-    return byName;
+    if (v instanceof Array) {
+        for (i = 0; i < v.length; i++) a.push(ubur_json(v[i]));
+        return "[" + a.join(",") + "]";
+    }
+    for (i in v) if (v.hasOwnProperty(i)) a.push(ubur_json(i) + ":" + ubur_json(v[i]));
+    return "{" + a.join(",") + "}";
 }
 
-// Ищем мультикам-клип: выделенный → мультикам → любое вложение (V1 первым)
-function vi_mcFind() {
-    var seq = app.project.activeSequence;
-    var tests = [
-        function (ti) { return ti.isSelected() && (vi_isMC(ti) || vi_seqFor(ti.projectItem)); },
-        function (ti) { return vi_isMC(ti); },
-        function (ti) { return vi_seqFor(ti.projectItem) !== null; }
-    ];
-    for (var k = 0; k < tests.length; k++) {
-        for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-            var clips = seq.videoTracks[t].clips;
-            for (var c = 0; c < clips.numItems; c++) {
-                var ti = clips[c], ok = false;
-                try { ok = tests[k](ti); } catch (e) { ok = false; }
-                if (ok) return { item: ti, track: t };
-            }
-        }
+function ubur_fail(text) { return { ok: false, error: text }; }
+
+// Вызов из панели: ubur("имя", "{…}")
+function ubur(name, payload) {
+    try {
+        var p = payload ? eval("(" + payload + ")") : {};
+        return ubur_json(ubur_do[name](p));
+    } catch (e) {
+        return ubur_json(ubur_fail("Premiere: " + String(e) + (e && e.line ? " (строка " + e.line + ")" : "")));
     }
+}
+
+// ------------------------------------------------------------------ помощники
+function ubur_seq(id) {
+    for (var i = 0; i < app.project.sequences.numSequences; i++)
+        if (app.project.sequences[i].sequenceID === id) return app.project.sequences[i];
     return null;
 }
 
-function vi_diag() {
-    var seq = app.project.activeSequence, out = [];
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-        var clips = seq.videoTracks[t].clips;
-        for (var c = 0; c < clips.numItems && c < 3; c++) {
-            var ti = clips[c], pi = ti.projectItem, mc = "?", sq = "?";
-            try { mc = pi.isMulticamClip(); } catch (e) {}
-            try { sq = pi.isSequence(); } catch (e) {}
-            out.push("V" + (t + 1) + ": " + ti.name + " [type " + (pi ? pi.type : "-") + ", multicam " + mc + ", sequence " + sq + "]");
+function ubur_ids() {
+    var r = {};
+    for (var i = 0; i < app.project.sequences.numSequences; i++) r[app.project.sequences[i].sequenceID] = true;
+    return r;
+}
+
+// Сделать секвенцию активной: резать Premiere умеет только в активной, а человек мог щёлкнуть по другой вкладке
+function ubur_show(id) {
+    var s = ubur_seq(id);
+    if (!s) throw "секвенции больше нет в проекте";
+    var a = app.project.activeSequence;
+    if (!a || a.sequenceID !== id) {
+        app.project.openSequence(id);
+        app.project.activeSequence = s;
+    }
+    return s;
+}
+
+function ubur_name(base, ignoreId) {
+    var names = {}, n = 2, name = base;
+    for (var i = 0; i < app.project.sequences.numSequences; i++)
+        if (app.project.sequences[i].sequenceID !== ignoreId) names["_" + app.project.sequences[i].name] = true;
+    while (names["_" + name]) name = base + " " + (n++);
+    return name;
+}
+
+function ubur_sourceOf(item) {
+    if (!item) return null;
+    var same = null, count = 0;
+    for (var i = 0; i < app.project.sequences.numSequences; i++) {
+        var s = app.project.sequences[i];
+        try { if (s.projectItem && s.projectItem.nodeId === item.nodeId) return s; } catch (e) {}
+        if (s.name === item.name) { same = s; count++; }
+    }
+    return count === 1 ? same : null;
+}
+
+function ubur_nested(clip) {
+    var it = clip.projectItem;
+    if (!it) return 0;
+    try { if (it.isMulticamClip()) return 2; } catch (e) {}
+    try { if (it.isSequence()) return 1; } catch (e2) {}
+    return 0;
+}
+
+/* Монтаж мультикама — это секвенция, где картинка целиком из кусков одной и той же исходной секвенции.
+   Тогда камеры и микрофоны лежат внутри исходной, её и надо слушать. */
+function ubur_multicam(seq) {
+    var best = null, total = Number(seq.end);
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+        var clips = seq.videoTracks[v].clips, by = {}, k;
+        for (var c = 0; c < clips.numItems; c++) {
+            var clip = clips[c], kind = ubur_nested(clip);
+            if (!kind) continue;
+            var key = clip.projectItem.nodeId;
+            if (!by[key]) by[key] = { item: clip.projectItem, multicam: false, parts: [], sum: 0, track: v };
+            by[key].multicam = by[key].multicam || kind === 2;
+            by[key].parts.push({ start: clip.start.ticks, end: clip.end.ticks, "in": clip.inPoint.ticks });
+            by[key].sum += Number(clip.end.ticks) - Number(clip.start.ticks);
+        }
+        for (k in by) if (by.hasOwnProperty(k) && by[k].sum > total * 0.5 && (!best || by[k].sum > best.sum)) best = by[k];
+    }
+    if (!best) return null;
+    var src = ubur_sourceOf(best.item);
+    if (!src) return { name: best.item.name, missing: true };
+    if (src.sequenceID === seq.sequenceID) return null;
+    return { id: src.sequenceID, name: src.name, zero: src.zeroPoint || "0", multicam: best.multicam, track: best.track, parts: best.parts };
+}
+
+// Что потеряется при обмене через XML: эффекты на клипах, титры, корректирующие слои
+function ubur_fragile(seq) {
+    var fx = 0, titles = 0;
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+        var clips = seq.videoTracks[v].clips, n = clips.numItems, step = Math.max(1, Math.floor(n / 6));
+        for (var c = 0; c < n; c += step) {
+            var clip = clips[c], it = clip.projectItem, media = "";
+            try { media = it ? it.getMediaPath() : ""; } catch (e) {}
+            var title = !it;
+            try { title = title || clip.isMGT(); } catch (e2) {}
+            try { title = title || clip.isAdjustmentLayer(); } catch (e3) {}
+            if (title && !media) { titles++; continue; }
+            try { if (clip.components.numItems > 2) fx++; } catch (e4) {}
         }
     }
-    var names = [];
-    for (var i = 0; i < app.project.sequences.numSequences && i < 12; i++) names.push(app.project.sequences[i].name);
-    return out.join("; ") + " | секвенции: " + names.join(", ");
+    return { effects: fx, titles: titles };
 }
 
-function vi_mcInfo(exportPath) {
-    try {
-        var seq = app.project.activeSequence;
-        if (!seq) return '{"ok":false,"error":"Нет активной секвенции"}';
-        var f = vi_mcFind();
-        if (!f) return '{"ok":false,"error":' + vi_q("На таймлайне не найден мультикам-клип. Диагностика: " + vi_diag()) + '}';
-        var pi = f.item.projectItem, src = vi_seqFor(pi);
-        if (!src) return '{"ok":false,"error":' + vi_q("Не найдена исходная мультикам-секвенция. Диагностика: " + vi_diag()) + '}';
-        var path = vi_exportSeq(src, exportPath);
-        var clips = seq.videoTracks[f.track].clips, parts = [];
-        for (var c = 0; c < clips.numItems; c++) {
-            var ti = clips[c];
-            var same = false;
-            try { same = ti.projectItem && ti.projectItem.nodeId === pi.nodeId; } catch (e) {}
-            if (same)
-                parts.push('{"start":' + ti.start.seconds + ',"end":' + ti.end.seconds + ',"in":' + ti.inPoint.seconds + '}');
-        }
-        var fr = seq.getSettings().videoFrameRate.seconds;
-        return '{"ok":true,"path":' + vi_q(path) + ',"track":' + f.track + ',"source":' + vi_q(src.name) +
-            ',"multicam":' + (vi_isMC(f.item) ? "true" : "false") +
-            ',"frame":' + fr + ',"seq":' + vi_q(seq.name) + ',"seqId":' + vi_q(seq.sequenceID) +
-            ',"parts":[' + parts.join(",") + ']}';
-    } catch (e) { return vi_err(e); }
+function ubur_settings(seq) {
+    var m = ubur_mem.sets[seq.sequenceID];
+    if (!m) {                                            // getSettings — медленный, спрашиваем один раз
+        var s = seq.getSettings();
+        m = ubur_mem.sets[seq.sequenceID] = { rate: s.videoFrameRate, format: s.videoDisplayFormat, frame: Number(seq.timebase), zero: Number(seq.zeroPoint || 0) };
+    }
+    return m;
 }
 
-function vi_backup() {
-    try {
-        var seq = app.project.activeSequence;
-        var id = seq.sequenceID;
-        seq.clone();
-        // clone() может сделать копию активной — возвращаем исходную
+function ubur_tc(seq, ticks, how) {
+    var m = ubur_settings(seq), t = new Time();
+    if (how % 2) ticks += m.zero;
+    if (how < 2) {
+        t.ticks = String(ticks);
+        return t.getFormatted(m.rate, m.format);
+    }
+    var fps = Math.round(UBUR_TPS / m.frame), f = Math.round(ticks / m.frame), s = Math.floor(f / fps);
+    var z = function (n) { return (n < 10 ? "0" : "") + n; };
+    return z(Math.floor(s / 3600)) + ":" + z(Math.floor(s / 60) % 60) + ":" + z(s % 60) + ":" + z(f % fps);
+}
+
+function ubur_starts(track, frame) {
+    var r = {}, clips = track.clips;
+    for (var c = 0; c < clips.numItems; c++) r["_" + Math.round(Number(clips[c].start.ticks) / frame)] = true;
+    return r;
+}
+
+function ubur_files(item, out, depth) {
+    if (out.length >= 300 || depth > 8) return;
+    var i, path = "";
+    if (item.type === ProjectItemType.BIN || item.type === ProjectItemType.ROOT) {
+        for (i = 0; i < item.children.numItems; i++) ubur_files(item.children[i], out, depth + 1);
+        return;
+    }
+    try { path = item.getMediaPath(); } catch (e) {}
+    if (path) out.push({ path: path, name: item.name });
+}
+
+// ------------------------------------------------------------------ команды панели
+var ubur_do = {
+    about: function () {
+        return { ok: true, version: app.version, build: String(app.build || "") };
+    },
+
+    // Лёгкий вопрос раз в пару секунд: какая секвенция открыта
+    active: function () {
+        var s = app.project ? app.project.activeSequence : null;
+        return { ok: true, id: s ? s.sequenceID : "", name: s ? s.name : "", end: s ? String(s.end) : "", project: app.project ? app.project.path || "" : "" };
+    },
+
+    info: function () {
+        var s = app.project ? app.project.activeSequence : null;
+        if (!s) return ubur_fail("Откройте на таймлайне секвенцию с камерами и микрофонами.");
+        var mc = ubur_multicam(s), fr = ubur_fragile(s), path = app.project.path || "";
+        return { ok: true, id: s.sequenceID, name: s.name, end: String(s.end), frame: String(s.timebase), v: s.videoTracks.numTracks, a: s.audioTracks.numTracks,
+                 project: path, file: /\.prproj$/i.test(path), multicam: mc, effects: fr.effects, titles: fr.titles };
+    },
+
+    xml: function (p) {
+        var s = ubur_seq(p.id);
+        if (!s) return ubur_fail("Секвенция не нашлась в проекте.");
+        s.exportAsFinalCutProXML(p.path, 1);
+        var f = new File(p.path);
+        if (!f.exists) return ubur_fail("Premiere не записал XML секвенции.");
+        return { ok: true, path: p.path };
+    },
+
+    "import": function (p) {
+        var before = ubur_ids(), fresh = [], s = null;
+        app.project.importFiles([p.path], true, app.project.getInsertionBin(), false);
         for (var i = 0; i < app.project.sequences.numSequences; i++)
-            if (app.project.sequences[i].sequenceID === id) { app.project.openSequence(id); break; }
-        return '{"ok":true}';
-    } catch (e) { return vi_err(e); }
-}
+            if (!before[app.project.sequences[i].sequenceID]) fresh.push(app.project.sequences[i]);
+        for (var k = 0; k < fresh.length; k++) if (fresh[k].name === p.name) s = fresh[k];
+        if (!s && fresh.length) s = fresh[fresh.length - 1];
+        if (!s) return ubur_fail("Premiere не открыл готовый монтаж. Попробуйте ещё раз или импортируйте файл вручную: " + p.path);
+        var name = ubur_name(p.name, s.sequenceID);
+        if (s.name !== name) s.name = name;
+        ubur_show(s.sequenceID);
+        return { ok: true, id: s.sequenceID, name: s.name };
+    },
 
-// Разрезать видеодорожку в моменты (секунды через запятую)
-function vi_razor(trackIdx, timesCsv, seqId) {
-    try {
-        vi_act(seqId);
+    // Копия секвенции (nest — новая секвенция, где исходная лежит одним мультикам-клипом)
+    copy: function (p) {
+        var src = ubur_show(p.id), before = ubur_ids(), s = null, name = ubur_name(p.name);
+        if (p.save) { try { app.project.save(); } catch (e) {} }
+        if (p.nest) {
+            s = app.project.createNewSequenceFromClips(name, [src.projectItem], app.project.getInsertionBin());
+        } else {
+            src.clone();
+        }
+        if (!s || before[s.sequenceID]) {
+            s = null;
+            for (var i = 0; i < app.project.sequences.numSequences; i++)
+                if (!before[app.project.sequences[i].sequenceID]) s = app.project.sequences[i];
+        }
+        if (!s || s.sequenceID === src.sequenceID) return ubur_fail("Premiere не сделал копию секвенции. Исходная не тронута.");
+        if (s.name !== name) s.name = name;
+        ubur_show(s.sequenceID);
         app.enableQE();
-        var seq = app.project.activeSequence;
-        var st = seq.getSettings();
-        var qt = qe.project.getActiveSequence().getVideoTrackAt(trackIdx);
-        var times = timesCsv.split(","), n = 0;
-        for (var i = 0; i < times.length; i++) {
-            if (times[i] === "") continue;
-            var t = new Time();
-            t.seconds = parseFloat(times[i]);
-            qt.razor(t.getFormatted(st.videoFrameRate, st.videoDisplayFormat));
-            n++;
-        }
-        return '{"ok":true,"cuts":' + n + '}';
-    } catch (e) { return vi_err(e); }
-}
+        var q = qe.project.getActiveSequence();
+        if (!q || q.name !== name) return ubur_fail("Не получилось перейти к копии секвенции. Исходная не тронута.");
+        return { ok: true, id: s.sequenceID, name: name };
+    },
 
-function vi_deselectAll(seq) {
-    var kinds = [seq.videoTracks, seq.audioTracks];
-    for (var k = 0; k < 2; k++)
-        for (var t = 0; t < kinds[k].numTracks; t++) {
-            var cl = kinds[k][t].clips;
-            for (var c = 0; c < cl.numItems; c++) if (cl[c].isSelected()) cl[c].setSelected(false, false);
+    // Включить мультикам на вложенных клипах дорожки (до разрезания — куски унаследуют)
+    angleOn: function (p) {
+        var s = ubur_show(p.id);
+        app.enableQE();
+        var qt = qe.project.getActiveSequence().getVideoTrackAt(p.track), on = 0, off = 0, clips = s.videoTracks[p.track].clips, parts = [];
+        for (var i = 0; i < qt.numItems; i++) {
+            var it = qt.getItemAt(i);
+            if (!it || it.type === "Empty") continue;
+            try { if (!it.multicamEnabled && it.canDoMulticam()) it.setMulticam(true); } catch (e) {}
+            var yes = false;
+            try { yes = !!it.multicamEnabled; } catch (e2) {}
+            if (yes) on++; else off++;
         }
-}
-
-// Выделить куски дорожки, начинающиеся в указанные моменты (секунды через запятую)
-function vi_select(trackIdx, startsCsv, tol) {
-    try {
-        var seq = app.project.activeSequence;
-        vi_deselectAll(seq);
-        try {
-            for (var v = 0; v < seq.videoTracks.numTracks; v++) seq.videoTracks[v].setTargeted(v === trackIdx, true);
-        } catch (e1) {}
-        var starts = startsCsv.split(","), clips = seq.videoTracks[trackIdx].clips, n = 0, last = null;
-        for (var c = 0; c < clips.numItems; c++) {
-            var s0 = clips[c].start.seconds;
-            for (var i = 0; i < starts.length; i++) {
-                if (starts[i] !== "" && Math.abs(s0 - parseFloat(starts[i])) <= tol) {
-                    clips[c].setSelected(true, false); n++; last = clips[c]; break;
-                }
-            }
-        }
-        if (last) last.setSelected(true, true);  // обновить интерфейс
-        return '{"ok":true,"selected":' + n + '}';
-    } catch (e) { return vi_err(e); }
-}
-
-// Вернуть активной нужную секвенцию (Shift+3 в Premiere листает вкладки таймлайна!)
-function vi_act(id) {
-    if (!id) return false;
-    var a = app.project.activeSequence;
-    if (a && a.sequenceID === id) return false;
-    app.project.openSequence(id);
-    return true;
-}
-function vi_activate(id) {
-    try { var sw = vi_act(id); return '{"ok":true,"switched":' + (sw ? "true" : "false") + '}'; }
-    catch (e) { return vi_err(e); }
-}
-
-// Выделить куски, СЕРЕДИНА которых попадает в один из диапазонов "a:b,a:b" (секунды).
-// Не зависит от точного совпадения кадра склейки.
-function vi_selectMid(trackIdx, rangesCsv, seqId) {
-    try {
-        vi_act(seqId);
-        var seq = app.project.activeSequence;
-        vi_deselectAll(seq);
-        try {
-            for (var v = 0; v < seq.videoTracks.numTracks; v++) seq.videoTracks[v].setTargeted(v === trackIdx, true);
-        } catch (e1) {}
-        var rr = rangesCsv.split(","), R = [];
-        for (var i = 0; i < rr.length; i++) {
-            var ab = rr[i].split(":");
-            if (ab.length === 2) R.push([parseFloat(ab[0]), parseFloat(ab[1])]);
-        }
-        var clips = seq.videoTracks[trackIdx].clips, n = 0, last = null;
-        for (var c = 0; c < clips.numItems; c++) {
-            var mid = (clips[c].start.seconds + clips[c].end.seconds) / 2;
-            for (var j = 0; j < R.length; j++) {
-                if (mid >= R[j][0] && mid < R[j][1]) { clips[c].setSelected(true, false); n++; last = clips[c]; break; }
-            }
-        }
-        if (last) last.setSelected(true, true);
-        return '{"ok":true,"selected":' + n + ',"total":' + clips.numItems + '}';
-    } catch (e) { return vi_err(e); }
-}
-
-// Имена кусков (Premiere пишет [MC2] и т.п.) — для проверки ракурсов
-function vi_names(trackIdx, seqId) {
-    try {
-        vi_act(seqId);
-        var clips = app.project.activeSequence.videoTracks[trackIdx].clips, out = [];
         for (var c = 0; c < clips.numItems; c++)
-            out.push('{"start":' + clips[c].start.seconds + ',"end":' + clips[c].end.seconds + ',"name":' + vi_q(clips[c].name) + '}');
-        return '{"ok":true,"items":[' + out.join(",") + ']}';
-    } catch (e) { return vi_err(e); }
-}
+            if (ubur_nested(clips[c])) parts.push({ start: clips[c].start.ticks, end: clips[c].end.ticks, "in": clips[c].inPoint.ticks });
+        return { ok: true, on: on, off: off, parts: parts, frame: String(s.timebase) };
+    },
 
-// Маркеры: строки "t0|t1|color|name" через \n
-function vi_markers(lines, seqId) {
-    try {
-        vi_act(seqId);
-        var seq = app.project.activeSequence, n = 0, arr = lines.split("\n");
-        for (var i = 0; i < arr.length; i++) {
-            var p = arr[i].split("|");
-            if (p.length < 4) continue;
-            var m = seq.markers.createMarker(parseFloat(p[0]));
-            m.name = p.slice(3).join("|");
+    /* Разрезать дорожку в моменты at (тики). Премьера разных версий понимает время реза по-своему, а иногда молча не режет,
+       поэтому первый рез — пристрелка, и после каждой порции проверяем, что склейки действительно появились. */
+    cut: function (p) {
+        var s = ubur_show(p.id), m = ubur_settings(s), track = s.videoTracks[p.track], i, h, miss = [];
+        app.enableQE();
+        var qt = qe.project.getActiveSequence().getVideoTrackAt(p.track), at = p.at, from = 0;
+        if (ubur_mem.how === null && at.length) {
+            for (h = 0; h < 4 && ubur_mem.how === null; h++) {
+                try { qt.razor(ubur_tc(s, Number(at[0]), h)); } catch (e) { continue; }
+                if (ubur_starts(track, m.frame)["_" + Math.round(Number(at[0]) / m.frame)]) ubur_mem.how = h;
+            }
+            if (ubur_mem.how === null) return { ok: true, razor: false, cut: 0, miss: at.length };
+            from = 1;
+        }
+        for (i = from; i < at.length; i++) qt.razor(ubur_tc(s, Number(at[i]), ubur_mem.how));
+        var have = ubur_starts(track, m.frame);
+        for (i = 0; i < at.length; i++) if (!have["_" + Math.round(Number(at[i]) / m.frame)]) miss.push(at[i]);
+        if (miss.length && miss.length < at.length) {          // единичный промах — ещё раз
+            for (i = 0; i < miss.length; i++) qt.razor(ubur_tc(s, Number(miss[i]), ubur_mem.how));
+            have = ubur_starts(track, m.frame);
+            h = 0;
+            for (i = 0; i < miss.length; i++) if (!have["_" + Math.round(Number(miss[i]) / m.frame)]) h++;
+            return { ok: true, razor: true, cut: at.length - h, miss: h };
+        }
+        return { ok: true, razor: miss.length === 0, cut: at.length - miss.length, miss: miss.length };
+    },
+
+    // Слои: на дорожке остаются включёнными только куски, где эта камера в эфире. segs — [начало, конец] в тиках по порядку.
+    // Что человек выключил сам, не включаем.
+    layer: function (p) {
+        var s = ubur_show(p.id), clips = s.videoTracks[p.track].clips, j = 0, on = 0, off = 0;
+        for (var c = 0; c < clips.numItems; c++) {
+            var mid = (Number(clips[c].start.ticks) + Number(clips[c].end.ticks)) / 2;
+            while (j < p.segs.length && Number(p.segs[j][1]) <= mid) j++;
+            var live = j < p.segs.length && Number(p.segs[j][0]) <= mid;
+            if (!live && !clips[c].disabled) clips[c].disabled = true;
+            if (live) on++; else off++;
+        }
+        return { ok: true, on: on, off: off };
+    },
+
+    // Лёгкий наезд: масштаб × k на кусках, в которые попадают моменты at ([тики, k])
+    zoom: function (p) {
+        var s = ubur_show(p.id), clips = s.videoTracks[p.track].clips, j = 0, n = 0;
+        for (var c = 0; c < clips.numItems && j < p.at.length; c++) {
+            var a = Number(clips[c].start.ticks), b = Number(clips[c].end.ticks);
+            while (j < p.at.length && Number(p.at[j][0]) < a) j++;
+            if (j >= p.at.length || Number(p.at[j][0]) >= b) continue;
+            var cs = clips[c].components;
+            for (var i = 0; i < cs.numItems; i++)
+                if (cs[i].matchName === "AE.ADBE Motion") {
+                    var prop = cs[i].properties[1];
+                    if (!prop.isTimeVarying()) { prop.setValue(prop.getValue() * p.at[j][1], true); n++; }
+                }
+        }
+        return { ok: true, done: n };
+    },
+
+    // Сохранить и закрыть проект, чтобы движок вписал ракурсы в файл
+    close: function () {
+        var path = app.project.path;
+        if (!path || !/\.prproj$/i.test(path)) return ubur_fail("Проект ещё ни разу не сохраняли. Сохраните его и повторите.");
+        app.project.save();
+        app.project.closeDocument(0, 0);
+        return { ok: true, path: path };
+    },
+
+    open: function (p) {
+        ubur_mem.sets = {};
+        if (!app.openDocument(p.path, true, true, true, true)) return ubur_fail("Premiere не открыл проект обратно. Откройте его сами: " + p.path);
+        var s = p.id ? ubur_seq(p.id) : null;
+        if (s) ubur_show(s.sequenceID);
+        return { ok: true, found: !!s, name: s ? s.name : "" };
+    },
+
+    marks: function (p) {
+        var s = ubur_seq(p.id), n = 0;
+        if (!s) return ubur_fail("Секвенция не нашлась.");
+        for (var i = 0; i < p.list.length; i++) {
+            var d = p.list[i], m = s.markers.createMarker(d[0]);
+            m.name = d[2];
             m.comments = "uBur";
-            if (parseFloat(p[1]) > parseFloat(p[0])) m.end = parseFloat(p[1]);
-            try { m.setColorByIndex(parseInt(p[2], 10)); } catch (e2) {}
+            if (d[1] > d[0]) m.end = d[1];
+            try { m.setColorByIndex(d[3]); } catch (e) {}
             n++;
         }
-        return '{"ok":true,"markers":' + n + '}';
-    } catch (e) { return vi_err(e); }
-}
+        return { ok: true, done: n };
+    },
+
+    // Раскрасить маркеры, пришедшие из XML
+    paint: function (p) {
+        var s = ubur_seq(p.id), n = 0, m = s ? s.markers.getFirstMarker() : null;
+        while (m && n < 2000) {
+            if (String(m.comments) === "uBur") {
+                var c = String(m.name).charAt(0);
+                try { m.setColorByIndex(c === "★" ? 4 : c === "✂" ? 1 : 3); } catch (e) {}
+            }
+            n++;
+            m = s.markers.getNextMarker(m);
+        }
+        return { ok: true, done: n };
+    },
+
+    go: function (p) {
+        var s = ubur_show(p.id);
+        s.setPlayerPosition(String(Math.round(p.t * UBUR_TPS)));
+        return { ok: true };
+    },
+
+    show: function (p) { ubur_show(p.id); return { ok: true }; },
+
+    // Отмена: удаляем только то, что создал uBur, — номер секвенции приходит от него же
+    remove: function (p) {
+        var s = ubur_seq(p.id), back = p.back ? ubur_seq(p.back) : null;
+        if (back) ubur_show(p.back);
+        if (!s) return { ok: true, gone: true };
+        if (!app.project.deleteSequence(s)) return ubur_fail("Premiere не удалил секвенцию. Удалите её в окне проекта.");
+        return { ok: true };
+    },
+
+    save: function () { app.project.save(); return { ok: true, path: app.project.path }; },
+
+    // Что выделено в окне проекта: файлы для синхронизации
+    picked: function () {
+        var sel = null, out = [];
+        try { sel = app.getCurrentProjectViewSelection(); } catch (e) {}
+        if (sel) for (var i = 0; i < sel.length; i++) ubur_files(sel[i], out, 0);
+        return { ok: true, files: out };
+    }
+};

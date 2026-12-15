@@ -20,13 +20,23 @@ echo "Python: $PY ($("$PY" --version))"
 
 # 2. Библиотеки (у Homebrew-Python бывает защита PEP 668 — обходим для своих пакетов)
 pipi() { "$PY" -m pip install -q "$@" 2>/dev/null || "$PY" -m pip install -q --break-system-packages "$@"; }
-pipi -r requirements.txt || { echo "[!] Не удалось поставить numpy/matplotlib"; pause "Enter…"; exit 1; }
-echo "Умный режим: OpenCV + MediaPipe…"
-pipi -r requirements_smart.txt || echo "[!] MediaPipe не установился — умный режим будет без анализа лиц"
+pipi -r requirements.txt || { echo "[!] Не удалось поставить numpy"; pause "Enter…"; exit 1; }
+echo "MediaPipe (распознавание лиц)…"
+pipi -r requirements_smart.txt || echo "[!] MediaPipe не установился — uBur будет работать без распознавания лиц"
 
-# 3. ffmpeg
-if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/ffmpeg ] && [ ! -x /usr/local/bin/ffmpeg ]; then
-  if command -v brew >/dev/null 2>&1; then echo "Ставлю ffmpeg…"; brew install ffmpeg; else echo "[!] ffmpeg не найден: brew install ffmpeg"; fi
+# 3. ffmpeg: свой, из Homebrew или готовая сборка рядом с программой
+if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x "$HOME/.homebrew/bin/ffmpeg" ] && [ ! -x /opt/homebrew/bin/ffmpeg ] && [ ! -x /usr/local/bin/ffmpeg ] && [ ! -x ffmpeg/bin/ffmpeg ]; then
+  echo "Ставлю ffmpeg…"
+  if command -v brew >/dev/null 2>&1; then brew install ffmpeg; fi
+  if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/ffmpeg ] && [ ! -x /usr/local/bin/ffmpeg ]; then
+    pipi static-ffmpeg && mkdir -p ffmpeg/bin && "$PY" - <<'PYEND' || echo "[!] ffmpeg не скачался: поставьте Homebrew (brew.sh) и выполните brew install ffmpeg"
+import os, shutil
+from static_ffmpeg import run
+for src, name in zip(run.get_or_fetch_platform_executables_else_raise(), ("ffmpeg", "ffprobe")):
+    shutil.copy2(src, os.path.join("ffmpeg", "bin", name))
+    os.chmod(os.path.join("ffmpeg", "bin", name), 0o755)
+PYEND
+  fi
 fi
 
 # 4. Панель Premiere
@@ -36,8 +46,11 @@ cp -R premiere_panel/com.asiaplus.viro "$CEP/com.asiaplus.viro"
 "$PY" -c "import json,sys,os;json.dump({'toolDir':os.path.abspath(sys.argv[1]),'python':sys.argv[2]},open(sys.argv[3],'w',encoding='utf-8'),ensure_ascii=False)" "$(pwd)" "$PY" "$CEP/com.asiaplus.viro/config.json"
 for v in 9 10 11 12 13 14; do defaults write com.adobe.CSXS.$v PlayerDebugMode 1; done
 
+# 5. Проверка: библиотеки, ffmpeg, лица, движок на искусственном разговоре
+echo "Проверяю…"
+PYTHONUTF8=1 "$PY" -m ubur --check 2>/dev/null || echo "[!] Проверка нашла неполадку — смотрите строки с ✗ выше"
+
 echo
 echo "Готово. Перезапустите Premiere Pro: Window > Extensions > uBur"
-echo "Для режима «Мультикам»: Настройки > Конфиденциальность и безопасность > Универсальный доступ — включите Adobe Premiere Pro."
 pause "Нажмите Enter, чтобы закрыть…"
 exit 0

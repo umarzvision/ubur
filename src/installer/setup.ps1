@@ -1,5 +1,5 @@
 # uBur (formerly Viro) - Windows setup steps, called by uBur_Setup.exe (NSIS).
-# Usage: setup.ps1 -Step <premiere|python|deps|ffmpeg|panel|uninstall> -AppDir <install dir>
+# Usage: setup.ps1 -Step <premiere|python|deps|ffmpeg|panel|check|uninstall> -AppDir <install dir>
 # Exit code 0 = ok. Messages are in English on purpose (installer log shows them without encoding issues).
 param([Parameter(Mandatory=$true)][string]$Step, [Parameter(Mandatory=$true)][string]$AppDir)
 
@@ -69,12 +69,12 @@ switch ($Step) {
     if (-not $py) { Say "ERROR: python not set"; exit 1 }
     Say "pip: upgrading..."
     & $py -m pip install -q --disable-pip-version-check --upgrade pip 2>&1 | Out-String | Write-Output
-    Say "pip: numpy, matplotlib..."
+    Say "pip: numpy..."
     & $py -m pip install -q --disable-pip-version-check -r (Join-Path $AppDir "requirements.txt") 2>&1 | Out-String | Write-Output
     if ($LASTEXITCODE -ne 0) { Say "ERROR: base libraries failed"; exit 1 }
-    Say "pip: opencv, mediapipe (smart mode)..."
+    Say "pip: mediapipe (faces)..."
     & $py -m pip install -q --disable-pip-version-check -r (Join-Path $AppDir "requirements_smart.txt") 2>&1 | Out-String | Write-Output
-    if ($LASTEXITCODE -ne 0) { Say "WARNING: mediapipe/opencv failed - smart mode will work without face analysis"; exit 3 }
+    if ($LASTEXITCODE -ne 0) { Say "WARNING: mediapipe failed - uBur will work without face analysis"; exit 3 }
     exit 0
 }
 
@@ -135,6 +135,19 @@ switch ($Step) {
     if (Test-Path $d) { Remove-Item $d -Recurse -Force }
     Say "Premiere panel removed"
     exit 0
+}
+
+"check" {
+    # the engine checks itself: libraries, ffmpeg, faces, a small synthetic conversation
+    $ErrorActionPreference = "Continue"
+    $py = (Get-State).python
+    $env:PYTHONUTF8 = "1"
+    Push-Location $AppDir
+    & $py -m ubur --check -o (Join-Path $AppDir "check.txt") 2>$null | Out-Null
+    $code = $LASTEXITCODE
+    Pop-Location
+    Say "self-check finished with code $code, details: check.txt"
+    exit $code
 }
 
 default { Say "unknown step $Step"; exit 1 }

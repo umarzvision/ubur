@@ -36,9 +36,9 @@ VIAddVersionKey /LANG=1049 "LegalCopyright" "uMarz · Азия-Плюс"
 !define MUI_UNICON "viro.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка uBur ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "uBur (бывший Viro) — автомонтаж мультикам-интервью и подкастов прямо в Premiere Pro: режимы «Звук», «Умный» и «Мультикам».$\r$\n$\r$\nУстановщик сам поставит всё нужное: Python 3.12 и библиотеки, ffmpeg и панель Premiere. Понадобится интернет, займёт 3–10 минут.$\r$\n$\r$\nЕсли Viro или uBur уже стоит, установка обновит его. Ключи API сохранятся.$\r$\n$\r$\nЗакройте Premiere Pro перед установкой."
+!define MUI_WELCOMEPAGE_TEXT "uBur монтирует подкасты и интервью прямо в Premiere Pro: слушает микрофоны, сам находит, кто на какой камере, и переключает ракурсы.$\r$\n$\r$\nУстановщик поставит всё нужное: Python 3.12 и библиотеки, ffmpeg и панель Premiere. Понадобится интернет, займёт 3–10 минут.$\r$\n$\r$\nЕсли uBur уже стоит, установка обновит его. Ключи API и настройки сохранятся.$\r$\n$\r$\nЗакройте Premiere Pro перед установкой."
 !define MUI_FINISHPAGE_TITLE "uBur установлен"
-!define MUI_FINISHPAGE_TEXT "Откройте Premiere Pro → Окно → Расширения → uBur.$\r$\n$\r$\nДальше uBur обновляется сам: внизу панели есть кнопка «Проверить обновления»."
+!define MUI_FINISHPAGE_TEXT "Откройте Premiere Pro → Окно → Расширения → uBur.$\r$\n$\r$\nДальше uBur обновляется сам: о новой версии скажет панель."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -64,12 +64,15 @@ Section "uBur" SecMain
   ; старые файлы программы удаляем, но сохраняем ключи, модели и кэш
   RMDir /r "$INSTDIR\premiere_panel"
   RMDir /r "$INSTDIR\installer"
+  RMDir /r "$INSTDIR\ubur"
+  Delete "$INSTDIR\ui.html"
+  Delete "$INSTDIR\viro_browser_panel.bat"
   Delete "$INSTDIR\*.py"
   File /r "${STAGE}\*.*"
 
   Call CheckPremiere
 
-  DetailPrint "Шаг 1 из 4: Python 3.12…"
+  DetailPrint "Шаг 1 из 5: Python 3.12…"
   nsExec::ExecToLog '${PS} python'
   Pop $0
   ${If} $0 != 0
@@ -77,29 +80,36 @@ Section "uBur" SecMain
     Abort
   ${EndIf}
 
-  DetailPrint "Шаг 2 из 4: библиотеки Python (numpy, OpenCV, MediaPipe)…"
+  DetailPrint "Шаг 2 из 5: библиотеки Python (numpy, MediaPipe)…"
   nsExec::ExecToLog '${PS} deps'
   Pop $0
   ${If} $0 == 3
-    DetailPrint "⚠ MediaPipe не установился — умный режим будет работать без анализа лиц."
+    DetailPrint "⚠ MediaPipe не установился — uBur будет работать без распознавания лиц."
   ${ElseIf} $0 != 0
     MessageBox MB_ICONSTOP "Не удалось установить библиотеки Python. Проверьте интернет и запустите установщик ещё раз."
     Abort
   ${EndIf}
 
-  DetailPrint "Шаг 3 из 4: ffmpeg…"
+  DetailPrint "Шаг 3 из 5: ffmpeg…"
   nsExec::ExecToLog '${PS} ffmpeg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONEXCLAMATION "ffmpeg не скачался. uBur установлен, но без ffmpeg работать не будет.$\r$\nЗапустите установщик ещё раз позже."
   ${EndIf}
 
-  DetailPrint "Шаг 4 из 4: панель Premiere Pro…"
+  DetailPrint "Шаг 4 из 5: панель Premiere Pro…"
   nsExec::ExecToLog '${PS} panel'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "Не удалось установить панель в Premiere Pro."
     Abort
+  ${EndIf}
+
+  DetailPrint "Шаг 5 из 5: проверка…"
+  nsExec::ExecToLog '${PS} check'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "⚠ Проверка нашла неполадку — подробности в файле $INSTDIR\check.txt"
   ${EndIf}
 
   ; ярлыки и запись в «Программы и компоненты»

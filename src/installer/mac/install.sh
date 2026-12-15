@@ -22,6 +22,7 @@ CEPCFG="$HOME/Library/Application Support/Adobe/CEP/extensions/com.asiaplus.viro
 OLD=""
 [ -f "$CEPCFG" ] && OLD="$(sed -n 's/.*"toolDir": *"\([^"]*\)".*/\1/p' "$CEPCFG")"
 mkdir -p "$DEST"
+rm -rf "$DEST/ubur" "$DEST/premiere_panel"          # старые части программы; ключи и модели не трогаем
 ditto "$SRC" "$DEST" >> "$LOG" 2>&1
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null
 if [ -n "$OLD" ] && [ "$OLD" != "$DEST" ] && [ -f "$OLD/keys.json" ] && [ ! -f "$DEST/keys.json" ]; then
@@ -59,7 +60,7 @@ RC=$?
 if [ $RC -eq 0 ]; then
   WARN=""
   grep -q "\[!\]" "$LOG" && WARN="\n\nЕсть предупреждения — нажмите «Журнал», чтобы посмотреть."
-  A="$(dialog "uBur $VER установлен.\n\nОткройте Premiere Pro → Окно → Расширения → uBur.\n\nДля режима «Мультикам» разрешите Premiere управление: Настройки → Конфиденциальность и безопасность → Универсальный доступ.\n\nДальше uBur обновляется сам — кнопкой внизу панели.$WARN" '"Готово", "Журнал"')"
+  A="$(dialog "uBur $VER установлен.\n\nОткройте Premiere Pro → Окно → Расширения → uBur.\n\nДальше uBur обновляется сам: о новой версии скажет панель.$WARN" '"Готово", "Журнал"')"
 else
   A="$(dialog "Установка не завершилась. Подробности — в журнале." '"Журнал", "Закрыть"')"
 fi
