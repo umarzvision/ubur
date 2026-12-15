@@ -450,16 +450,6 @@ def test_follow_camera(shoot):
     assert res.stats()["cams"]["V1"] > 0.45                                     # на переводе камеры — общий план
 
 
-def test_roaming_camera():
-    """Настоящая съёмка: ведущий на V1, общий V2, а V3 оператор водит по трём гостям."""
-    found = {"V1": {"role": "S2", "sure": 1.0, "faces": 1.0, "lips": [1.2, 7.6, 1.5, 0.0]}, "V2": {"role": "wide", "sure": 0.5, "faces": 0.0, "lips": []},
-             "V3": {"role": "S4", "sure": 0.7, "faces": 1.0, "lips": [5.6, 1.0, 0.8, 10.5]}}
-    r = project._roaming(found, 4)
-    assert [r[v]["role"] for v in ("V1", "V2", "V3")] == ["S2", "wide", "S1/S3/S4"]
-    still = {"V1": {"role": "S1", "sure": 1.0, "faces": 1.0, "lips": [9.0, 1.2, 2.0]}, "V2": {"role": "S3", "sure": 1.0, "faces": 1.0, "lips": [1.0, 2.4, 8.0]}}
-    assert [d["role"] for d in project._roaming(still, 3).values()] == ["S1", "S3"]
-
-
 def test_roaming_camera_gets_time_to_turn():
     """Слово перешло от гостя к гостю: пока камеру переводят, показываем другую."""
     T = 60 * 50

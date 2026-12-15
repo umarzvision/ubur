@@ -423,15 +423,18 @@ def key_gap(path: str) -> float:
     return float(np.median(np.diff(sorted(k)))) if len(k) > 1 else 10.0
 
 
-def pick_frames(path: str, times: Sequence[float], width: int, cancel: Optional[threading.Event] = None) -> Iterator[Tuple[float, np.ndarray]]:
-    """Отдельные кадры в заданные секунды — для файлов, где дешевле перематывать, чем читать подряд."""
+def pick_frames(path: str, times: Sequence[float], width: int, cancel: Optional[threading.Event] = None,
+                near: bool = False) -> Iterator[Tuple[float, np.ndarray]]:
+    """Отдельные кадры в заданные секунды — для файлов, где дешевле перематывать, чем читать подряд.
+    near — хватит ближайшего опорного кадра: так в разы быстрее."""
+    fast = ["-noaccurate_seek", "-skip_frame", "nokey"] if near else []
     W, H, _ = _fit_size(path, width)
 
     def one(t: float):
         if cancel is not None and cancel.is_set():
             return t, b""
         try:
-            return t, subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", path, "-an", "-sn", "-dn", "-frames:v", "1",
+            return t, subprocess.run([FFMPEG, "-nostdin", "-v", "error", *fast, "-ss", f"{max(0.0, t):.3f}", "-i", path, "-an", "-sn", "-dn", "-frames:v", "1",
                                       "-vf", f"scale={W}:{H}:flags=fast_bilinear", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, **_NOWIN).stdout
         except subprocess.TimeoutExpired:

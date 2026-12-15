@@ -30,7 +30,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from . import faces, media, picture, plan, speech, timeline, voice
+from . import faces, media, picture, plan, scenes, speech, timeline, voice
 from .timeline import TPS, Shot
 from .voice import RATE, Voices, runs
 
@@ -76,6 +76,7 @@ class Project:
         self.levels: Dict[str, np.ndarray] = {}
         self.roles: Dict[str, voice.MicRole] = {}
         self.looks: Dict[int, picture.Look] = {}
+        self.spans: Dict[str, List[scenes.Span]] = {}              # кто в кадре и когда — у камер, которые водят
         self.talked: Optional[speech.Talked] = None
         self._talk_sig = None
         self._voices: Optional[Voices] = None
@@ -239,26 +240,33 @@ class Project:
         v = self.voices(cfg)
         K, res = v.n, {}
         usable = [i for i in cams if not next(c for c in self.cams if c["index"] == i)["offline"]]
-        sig = media.digest(self._stamp(usable), v.ids, K, int(v.on.sum() // 500), "who2")
+        sig = media.digest(self._stamp(usable), v.ids, K, int(v.on.sum() // 500), "who3")
         cp = media.cache_path("who", sig) + ".json"
         try:
             with open(cp, encoding="utf-8") as fh:
-                return _roaming(json.load(fh), K)
+                res = json.load(fh)
+                self.spans = {i: [tuple(s) for s in d["spans"]] for i, d in res.items() if d.get("spans")}
+                return res
         except (OSError, ValueError):
             pass
         try:
+            say = progress or (lambda m, p: None)
             if progress:
                 progress("Смотрю, кто на какой камере", 0.02)
             views = faces.survey(self.tl, usable, cancel=cancel)
             if K > 1:
-                faces.lips(self.tl, usable, v.on, views, progress=progress, cancel=cancel)
+                faces.lips(self.tl, usable, v.on, views, progress=lambda m, p: say(m, 0.4 * p), cancel=cancel)
             role, sure = faces.assign(views, K)
             res = {f"V{c}": {"role": role.get(c, ""), "sure": round(float(sure.get(c, 0)), 2), "faces": views[c].faces if c in views else 0,
                              "lips": [round(1000 * x, 1) for x in views[c].lips] if c in views else []} for c in cams}
+            near = [c for c in usable if K > 1 and views[c].seen >= 0.34 and views[c].faces < 2]
+            for n, c in enumerate(near):
+                spans = scenes.track(self.tl, c, v.on, lambda p: say("Смотрю, на кого и когда направлена камера", 0.4 + 0.6 * (n + p) / len(near)), cancel)
+                _by_spans(res[f"V{c}"], spans, K)
+            self.spans = {i: d["spans"] for i, d in res.items() if d.get("spans")}
             _one_each(res, K)
             with open(cp, "w", encoding="utf-8") as fh:
                 json.dump(res, fh)
-            _roaming(res, K)
         except faces.NoFaces as e:
             res = {f"V{c}": {"role": "", "sure": 0.0, "why": str(e)} for c in cams}
         except media.MediaError as e:
@@ -339,6 +347,8 @@ class Project:
             close = roam or (role != "wide" and (len(sees) < K or K == 1))
             tr = self.tl.vtrack(c["index"])
             cam = plan.Cam(c["index"], sees, close, [(a / self.tl.fps, b / self.tl.fps) for a, b in tr.coverage()], roam=roam and len(sees) > 1)
+            if roam and self.spans.get(c["id"]):
+                cam.focus = scenes.focus(self.spans[c["id"]], v.on.shape[1])
             if look_on and c["index"] in self.looks:
                 cam.bad, why = picture.badness(self.looks[c["index"]], close, cfg.get("look") or {})
                 cam.bad = _fit(cam.bad, v.on.shape[1])
@@ -435,24 +445,17 @@ def _one_each(found: Dict[str, dict], K: int) -> None:
             have[s] = [v]
 
 
-def _roaming(found: Dict[str, dict], K: int) -> Dict[str, dict]:
-    """Камера, за которой стоит оператор. В кадре одно лицо, но губы шевелятся в такт то одному, то другому голосу — значит,
-    её переводят с человека на человека. Раз она уже ходит по людям, ей достаются и те, у кого своей камеры нет."""
-    loud = max([max(d["lips"]) for d in found.values() if d.get("lips")] or [0.0])
-    if K < 3 or loud <= 0:
-        return found
-    for v, d in found.items():
-        x = d.get("lips") or []
-        if len(x) != K or not 0 < (d.get("faces") or 0) < 2 or max(x) < 0.45 * loud or not re.fullmatch(r"S\d+|all", d["role"]):
-            continue
-        who = {k for k in range(K) if x[k] >= 0.4 * max(x)}
-        if len(who) < 2:
-            continue
-        own = {int(q["role"][1:]) - 1 for w, q in found.items() if w != v and re.fullmatch(r"S\d+", q["role"]) and q["sure"] >= 0.35}
-        who |= set(range(K)) - own
-        d["role"] = "all" if len(who) == K else "/".join(f"S{k + 1}" for k in sorted(who))
-        d["sure"] = 0.5
-    return found
+def _by_spans(d: dict, spans: List[scenes.Span], K: int) -> None:
+    """Роль камеры — по тому, кого она на самом деле снимала. Одного — его камера; нескольких по очереди — ведущая."""
+    got = scenes.people(spans)
+    total = sum(got.values())
+    main = {k for k, x in got.items() if x >= max(8.0, 0.04 * total)}
+    if not main:
+        return
+    if len(main) == 1:
+        d["role"], d["sure"] = f"S{min(main) + 1}", max(d["sure"], 0.8)
+        return
+    d["role"], d["sure"], d["spans"] = "all" if len(main) == K else "/".join(f"S{k + 1}" for k in sorted(main)), 0.9, spans
 
 
 def _punch_in(segs: List[plan.Seg], where: Sequence[Tuple[float, float]], zoom: float) -> None:
@@ -572,7 +575,8 @@ class Result:
                 continue
             if s.kind != "reaction" and b > a:
                 h = tk.holder[a:b]
-                lost = np.array([x >= 0 and x not in vis[s.cam] for x in h])
+                f = next((c.focus for c in self.cams if c.index == s.cam), None)
+                lost = (h >= 0) & (f[a:b] != h) if f is not None else np.array([x >= 0 and x not in vis[s.cam] for x in h])
                 if lost.sum() > 2.5 * RATE:
                     i = int(np.flatnonzero(lost)[0])
                     res.append((1, (a + i) / RATE, s.f1 / fps, f"Говорит {self.names[int(h[i])]}, а в кадре его нет"))
@@ -732,7 +736,7 @@ def auto(pr: Project, progress: Progress = None, cancel=None, cfg: Optional[dict
             cfg["split"] = {own[0]: min(4, seen)}
             who = pr.who(cfg, progress, cancel)
             n = seen
-    cfg["cams"] = pr.guess_cams(who, n)
+    cfg["cams"], cfg["cams_by"] = pr.guess_cams(who, n), "who3"
     if not cfg.get("names"):
         got = [person_name(next((m["name"] for m in pr.mics if m["id"] == i), "")) for i in own] if len(own) == n else []
         cfg["names"] = [x if x and got.count(x) == 1 else "" for x in got] + [""] * (n - len(got))

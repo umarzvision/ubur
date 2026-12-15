@@ -96,8 +96,11 @@ class Engine:
             pr.listen(ids, say, cancel)
             pr.sort_mics(ids)
             if pr.people(saved)[0] and any(v not in ("", "ignore", None) for v in (saved.get("cams") or {}).values()):
+                w = pr.who(saved, say, cancel)                  # из кэша — мгновенно; настройки прежних версий не знали, кто когда в кадре
+                if not saved.get("cams_by") == "who3":
+                    saved["cams"], saved["cams_by"] = pr.guess_cams(w, pr.people(saved)[1]), "who3"
                 self.cfg = saved
-                return {"cfg": saved, "mics": {}, "who": {}, "people": pr.people(saved)[1], "recalled": True}
+                return {"cfg": saved, "mics": {}, "who": w, "people": pr.people(saved)[1], "recalled": True}
         r = project.auto(pr, say, cancel, {k: v for k, v in (q.get("base") or {}).items()})
         self.cfg = r["cfg"]
         return r

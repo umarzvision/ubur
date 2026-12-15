@@ -78,6 +78,7 @@ class Cam:
     close: bool                         # крупный план (иначе общий)
     cover: Sequence[Tuple[float, float]] = ()   # где на этой камере есть картинка, с
     bad: Optional[np.ndarray] = None    # (T,) брак картинки 0..1
+    focus: Optional[np.ndarray] = None  # (T,) кто в кадре прямо сейчас: -1 — неизвестно кто, -2 — камеру переводят
     roam: bool = False                  # оператор ведёт камеру за говорящим: в кадре один из sees, а не все сразу
 
 
@@ -200,12 +201,17 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
         k = int(T / step) + 2
         return np.interp(np.arange(T), np.arange(k) * step, rng.uniform(0, 0.5 * st.bore, k))
 
+    def inside(c):                                               # сколько говорящих в кадре
+        if c.focus is None:
+            return np.isin(np.arange(K), list(c.sees)) @ tk.turn
+        return np.where(c.focus >= 0, tk.turn[np.maximum(c.focus, 0), np.arange(T)], 0)
+
     states: List[_State] = []
     rows = []
     for c in cams:
         sees = np.zeros(K + 1, bool)
         sees[list(c.sees)] = True
-        vis = sees[hold] & (hold >= 0)
+        vis = (sees[hold] if c.focus is None else c.focus == hold) & (hold >= 0)
         none = hold < 0
         seen2 = (tk.turn[list(c.sees)].sum(axis=0) >= 2) if len(c.sees) else np.zeros(T, bool)
         off = np.ones(T, bool)
@@ -214,15 +220,17 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
         tail = 20.0 * off
         if c.bad is not None:
             tail = tail + 1.6 * c.bad
+        if c.focus is not None:
+            tail = tail + 2.5 * (c.focus == -2)
         if c.close:
             many = len(c.sees) > 1 and not c.roam
             x = np.where(vis, 0.12 if many else 0.0, 2.3)
             x = np.where(none, 0.4, x)
             if st.overlap_wide:
-                x = np.where(both, np.where(seen2 & (not c.roam), 0.05, np.where(sees[:K] @ tk.turn > 0, 0.9, 2.3)), x)
+                x = np.where(both, np.where(seen2 & (not c.roam), 0.05, np.where(inside(c) > 0, 0.9, 2.3)), x)
             x = np.where(silent, 0.7, x)
             subject = _subject(c, hold) if c.roam else None
-            if c.roam:                                           # слово перешло от одного к другому — оператору нужно время
+            if c.roam and c.focus is None:                                           # слово перешло от одного к другому — оператору нужно время
                 for t in np.flatnonzero(np.diff(subject) != 0) + 1:
                     if subject[t - 1] >= 0:
                         x[max(0, t - int(0.3 * RATE)):t + int(1.6 * RATE)] += 1.4
@@ -234,8 +242,10 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
                 states.append(_State(c, "close", st.zoom, st.min_shot, hi, ease, st.bore))
                 rows.append(x + tail + 0.05 + wobble(ease))
             if K > 1 and st.reaction_amount > 0.02:              # тот же кадр, но как реакция слушателя
-                listen = ~vis & ~none & ~both & ~(sees[:K] @ tk.turn > 0) & (dur > 3.0) & (left > 1.2)
+                listen = ~vis & ~none & ~both & ~(inside(c) > 0) & (dur > 3.0) & (left > 1.2)
                 r = np.where(listen, R + drift(0.15), 3.0)
+                if c.focus is not None:
+                    r = np.where(c.focus < 0, r + 0.5, r)            # кого покажем — неясно
                 states.append(_State(c, "react", 1.0, max(1.2, 0.6 * st.min_shot), max(2.6, min(4.0, 1.3 * st.min_shot)), 9.0, 0.0))
                 rows.append(r + tail)
         else:
@@ -291,7 +301,9 @@ def _price(cams: List[Cam], v: Voices, tk: Talk, st: Style, events: Sequence[Eve
 
 
 def _subject(c: Cam, hold: np.ndarray) -> np.ndarray:
-    """На кого смотрит ведущая камера: на последнего из своих, кто держал слово."""
+    """На кого смотрит ведущая камера. Если не видели сами — на последнего из своих, кто держал слово."""
+    if c.focus is not None:
+        return c.focus
     mine = np.isin(hold, list(c.sees))
     at = np.maximum.accumulate(np.where(mine, np.arange(len(hold)), -1))
     return np.where(at >= 0, hold[np.maximum(at, 0)], -1)
@@ -484,9 +496,10 @@ def make_plan(v: Voices, cams: List[Cam], st: Style, events: Sequence[Event] = (
     for a, b, s in sol:
         m = states[s]
         mid = tk.holder[a:b]
+        sees = m.cam.sees if m.cam.focus is None else set(m.cam.focus[a:b].tolist())
         h = int(np.bincount(mid[mid >= 0]).argmax()) if (mid >= 0).any() else -1
         if m.mode == "react":
-            kind, who = "reaction", m.cam.sees[0] if m.cam.sees else -1
+            kind, who = "reaction", (int(np.median(m.cam.focus[a:b])) if m.cam.focus is not None else m.cam.sees[0] if m.cam.sees else -1)
         elif m.mode == "wide":
             kind, who = "wide", h
             if a == 0 and st.open_wide > 0:
@@ -501,7 +514,7 @@ def make_plan(v: Voices, cams: List[Cam], st: Style, events: Sequence[Event] = (
             who = h
             p = segs[-1] if segs else None
             same = p is not None and p.kind in ("speech", "alt") and p.who == h and (p.cam != m.cam.index or p.zoom != m.zoom)
-            kind = "alt" if same else ("speech" if h in m.cam.sees or h < 0 else "cover")
+            kind = "alt" if same else ("speech" if h in sees or h < 0 else "cover")
         z = segs[-1] if segs else None
         if z is not None and z.cam == m.cam.index and z.zoom == m.zoom:
             if z.t1 - z.t0 < (b - a) / RATE:

@@ -85,6 +85,10 @@ class Landmarker:
             pass
 
 
+def threads() -> int:
+    return max(1, min(4, (os.cpu_count() or 2) // 2 + 1))
+
+
 def available() -> Optional[str]:
     """None — анализ лиц работает, иначе причина."""
     try:
@@ -235,7 +239,7 @@ def lips(tl: Timeline, cams: Sequence[int], on: np.ndarray, views: Dict[int, Cam
         v.many = [(float(np.mean([q[0] for q in s])),
                    [float(np.mean([q[1] for q in s if q[2] == k])) if any(q[2] == k for q in s) else 0.0 for k in range(K)])
                   for s in spots if len(s) >= 0.4 * len(data)]
-    with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) // 2 + 1))) as ex:
+    with ThreadPoolExecutor(max_workers=threads()) as ex:
         list(ex.map(one, cams))
 
 
