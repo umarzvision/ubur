@@ -129,6 +129,19 @@ const tests = {
     w.engine.stop();
   },
 
+  async "на исходной стоят отметки входа и выхода — в мультикам ложится вся запись, отметки возвращаются"() {
+    for (const where of ["клип", "секвенция"]) {
+      const w = setup();
+      if (where === "клип") w.seq.projectItem.marks = [5, 9]; else w.seq.seqMarks = [5, 9];
+      await w.core.read({}, null);
+      const r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id), row = s.v[0].row;
+      assert(Math.max(...row.map(c => c.b)) - Math.min(...row.map(c => c.a)) > 0.97 * Number(w.seq.end), where + ": вложена не вся запись");
+      assert.strictEqual(row.length, r.stats.cuts + 1, where);
+      if (where === "секвенция") assert.deepStrictEqual(w.seq.seqMarks, [5, 9]);
+      w.engine.stop();
+    }
+  },
+
   async "готовый мультикам с вырезанными местами: ракурсы по времени исходной"() {
     const w = setup(), pr = w.app.project, e = new Seq(pr, "Монтаж", FR), t = new Track("V1"), src = w.seq;
     const part = (a, b, i) => t.row.push(new Clip({ name: src.name, projectItem: src.projectItem, a: a * FR, b: b * FR, i: i * FR, mc: true }));

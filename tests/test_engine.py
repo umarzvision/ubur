@@ -463,7 +463,7 @@ def test_camera_map(shoot, monkeypatch):
     cover = [(a / pr.tl.fps, b / pr.tl.fps) for a, b in pr.tl.vtrack(1).coverage()]
     rng = np.random.default_rng(1)
 
-    def sample(tl, cam, times, cancel=None):
+    def sample(tl, cam, times, cancel=None, progress=None):
         return {t: np.full(720, 0.3 + 0.4 * who[quarter(t)]) + rng.normal(0, 0.01, 720) for t in times if any(a <= t < b for a, b in cover)}
 
     def lips(tl, cam, t, length=4.0, cancel=None):

@@ -439,7 +439,7 @@ def pick_frames(path: str, times: Sequence[float], width: int, cancel: Optional[
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, **_NOWIN).stdout
         except subprocess.TimeoutExpired:
             return t, b""
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=8 if near else 4) as ex:          # почти всё время уходит на ожидание диска
         for k in range(0, len(times), 16):
             for t, b in ex.map(one, times[k:k + 16]):
                 if len(b) == W * H * 3:

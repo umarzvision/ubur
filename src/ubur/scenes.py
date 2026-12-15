@@ -35,7 +35,7 @@ def _far(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.sqrt(((a - b) ** 2).mean()))
 
 
-def sample(tl: Timeline, cam: int, times, cancel=None) -> Dict[float, np.ndarray]:
+def sample(tl: Timeline, cam: int, times, cancel=None, progress: Optional[Callable[[float], None]] = None) -> Dict[float, np.ndarray]:
     """{секунда таймлайна: картина кадра}."""
     tr, by = tl.vtrack(cam), {}
     for t in times:
@@ -46,6 +46,8 @@ def sample(tl: Timeline, cam: int, times, cancel=None) -> Dict[float, np.ndarray
     for path, want in by.items():
         for x, rgb in media.pick_frames(path, sorted(want), 64, cancel, near=True):
             res[want[round(x, 3)]] = signature(rgb)
+            if progress and len(res) % 8 == 0:
+                progress(len(res) / max(1, len(times)))
     return res
 
 
@@ -140,59 +142,67 @@ def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[f
 
     def grid(step):
         return [float(t) for a, b in cover for t in np.arange(a + min(0.5, (b - a) / 3), b - 0.2, step)]
-    sig = sample(tl, cam, grid(max(6.0, total / 150)), cancel)
-    if len(sig) < 2:
-        return []
-    say(0.25)
-    known: Dict[int, Dict[int, List[float]]] = {}
+    heard: List[Tuple[float, int, float]] = []                     # (секунда, чей голос, движение губ) — меряем один раз
 
-    def who(bl):
-        """Губы по отрезкам — пока у каждой картины не наберётся уверенный ответ."""
-        jobs, seen = [], {}
+    def who(bl, lo, hi) -> Dict[int, Dict[int, List[float]]]:
+        """Губы по отрезкам. Что уже меряли, берём готовым."""
+        def sort():
+            res: Dict[int, Dict[int, List[float]]] = {}
+            for t, k, x in heard:
+                j = next((j for a, b, j in bl if a <= t and t + 4 <= b + 0.5), None)
+                if j is not None:
+                    res.setdefault(j, {}).setdefault(k, []).append(x)
+            return res
+        have, jobs, seen = sort(), [], {}
         for a, b, j in sorted(bl, key=lambda q: q[0] - q[1]):
-            if b - a < 12 or seen.get(j, 0) >= 2:
+            if b - a < 12 or j in have or seen.get(j, 0) >= 2:
                 continue
             seen[j] = seen.get(j, 0) + 1
-            jobs += [(j, k, t) for k in range(K) for t in _solo(on, a, b, k, 2, 4.0)]
+            jobs += [(k, t) for k in range(K) for t in _solo(on, a, b, k, 2, 4.0)]
         done, lock = [0], threading.Lock()
 
         def one(q):
             if cancel is not None and cancel.is_set():
                 raise media.Cancelled()
-            x = lips(tl, cam, q[2], cancel=cancel)
+            x = lips(tl, cam, q[1], cancel=cancel)
             with lock:
                 done[0] += 1
-                say(0.5 + 0.5 * done[0] / len(jobs))
+                say(lo + (hi - lo) * done[0] / len(jobs))
             return q, x
-        known.clear()
         with ThreadPoolExecutor(max_workers=faces.threads()) as ex:
-            for (j, k, _), x in ex.map(one, jobs):
+            for (k, t), x in ex.map(one, jobs):
                 if x is not None:
-                    known.setdefault(j, {}).setdefault(k, []).append(x)
+                    heard.append((t, k, x))
+        return sort()
 
+    def names(known, cen) -> Dict[int, int]:
+        name = {j: verdict({k: float(np.mean(x)) for k, x in s.items()}) for j, s in known.items()}
+        sure = {j: k for j, k in name.items() if k >= 0}
+        for j in range(len(cen)):                                 # картина без ответа, но почти как известная
+            if name.get(j, -1) < 0 and sure:
+                near = min(sure, key=lambda q: _far(cen[q], cen[j]))
+                quiet = {k for k, x in known.get(j, {}).items() if np.mean(x) < 0.5 * LOUD}  # этот молчал в кадре, пока звучал его голос
+                if _far(cen[near], cen[j]) < 1.5 * SAME and sure[near] not in quiet:
+                    name[j] = sure[near]
+        return name
+
+    step = max(6.0, total / 220)
+    sig = sample(tl, cam, grid(step), cancel, lambda p: say(0.4 * p))
+    if len(sig) < 2:
+        return []
     ts, lab, cen = group(sig)
-    if np.bincount(lab).max() < 0.97 * len(ts):                  # камера двигалась — смотрим чаще
-        step = max(4.0, total / 600)
-        if total / 150 > step:
-            sig.update(sample(tl, cam, [t for t in grid(step) if min(abs(t - x) for x in ts) > 0.4 * step], cancel))
-        ts, lab, cen = group(sig)
-        for _ in range(3):                                        # и точнее находим сами переводы
-            mid = [(a + b) / 2 for a, b, x, y in zip(ts, ts[1:], lab, lab[1:]) if x != y and 1.2 < b - a < 2 * step]
-            if not mid or len(mid) > 250:
+    bl = blocks(tl, cam, ts, lab)
+    name = names(who(bl, 0.4, 0.75), cen)
+    if len({k for k in name.values() if k >= 0}) > 1:             # камеру водят: точнее находим переводы — делением пополам
+        for n in range(5):
+            mid = [(a + b) / 2 for a, b, x, y in zip(ts, ts[1:], lab, lab[1:]) if x != y and 1.5 < b - a < 2 * step]
+            if not mid or len(mid) > 300:
                 break
             sig.update(sample(tl, cam, mid, cancel))
             ts, lab, cen = group(sig)
-    say(0.5)
-    bl = blocks(tl, cam, ts, lab)
-    who(bl)
-    name = {j: verdict({k: float(np.mean(x)) for k, x in s.items()}) for j, s in known.items()}
-    sure = {j: k for j, k in name.items() if k >= 0}
-    for j in range(len(cen)):                                     # картина без ответа, но почти как известная
-        if name.get(j, -1) < 0 and sure:
-            near = min(sure, key=lambda q: _far(cen[q], cen[j]))
-            quiet = {k for k, x in known.get(j, {}).items() if np.mean(x) < 0.5 * LOUD}      # этот точно молчал в кадре, пока звучал его голос
-            if _far(cen[near], cen[j]) < 1.5 * SAME and sure[near] not in quiet:
-                name[j] = sure[near]
+            say(0.75 + 0.03 * n)
+        bl = blocks(tl, cam, ts, lab)
+        name = names(who(bl, 0.9, 1.0), cen)
     res: List[Span] = []
     for a, b, j in bl:
         k = name.get(j, -1)

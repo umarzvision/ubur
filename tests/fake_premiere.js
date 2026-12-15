@@ -35,6 +35,8 @@ class Item {
   constructor(name, media, seq) { this.name = name; this.media = media || ""; this.seq = seq || null; this.nodeId = "n" + ++uid; this.type = 1; }
   getMediaPath() { return this.media; }
   isSequence() { return !!this.seq; }
+  clearInPoint() { this.marks = null; }
+  clearOutPoint() { this.marks = null; }
   isMulticamClip() { return false; }
 }
 class Clip {
@@ -61,6 +63,10 @@ class Seq {
     this.markers = { createMarker: t => { const m = { start: t }; m.setColorByIndex = c => { m.color = c; }; self.marks.push(m); return m; },
       getFirstMarker: () => self.marks[0] || null, getNextMarker: m => self.marks[self.marks.indexOf(m) + 1] || null };
   }
+  getInPoint() { return this.seqMarks ? String(this.seqMarks[0]) : "-400000"; }
+  getOutPoint() { return this.seqMarks ? String(this.seqMarks[1]) : "-400000"; }
+  setInPoint(t) { this.seqMarks = [t, (this.seqMarks || [0, Number(this.end) / TPS])[1]]; if (t < -1000) this.seqMarks = null; }
+  setOutPoint(t) { if (t < -1000) this.seqMarks = null; else if (this.seqMarks) this.seqMarks[1] = t; }
   get end() { return String(Math.max(0, ...this.v.concat(this.a).flatMap(t => t.row.map(c => c.b)))); }
   getSettings() { return { videoFrameRate: { ticks: this.timebase }, videoDisplayFormat: 101 }; }
   setPlayerPosition(t) { this.player = Number(t); }
@@ -107,6 +113,8 @@ class Project {
   importFiles(l) { l.forEach(p => { const s = fromXML(this, p); this.seqs.push(s); }); return true; }
   createNewSequenceFromClips(name, items) {
     const src = items[0].seq, s = new Seq(this, name, Number(src.timebase)), t = new Track("V1"), a = new Track("A1");
+    const it = src.projectItem, m = it.marks || src.seqMarks;             // с отметками Premiere вкладывает только кусок между ними
+    if (m) { t.row.push(new Clip({ name: src.name, projectItem: it, a: m[0] * TPS, b: m[1] * TPS, i: m[0] * TPS })); s.v = [t]; s.a = [a]; this.seqs.push(s); return s; }
     t.row.push(new Clip({ name: src.name, projectItem: src.projectItem, a: 0, b: Number(src.end), i: 0 }));
     a.row.push(new Clip({ name: src.name, projectItem: src.projectItem, a: 0, b: Number(src.end), i: 0 }));
     s.v = [t]; s.a = [a];

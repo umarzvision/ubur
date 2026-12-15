@@ -85,6 +85,29 @@ function ubur_sourceOf(item) {
     return count === 1 ? same : null;
 }
 
+/* Новая секвенция, где src лежит одним клипом целиком. Если на исходной стоят отметки входа и выхода, Premiere вкладывает только
+   кусок между ними, поэтому на это время отметки снимаем, а потом возвращаем. И проверяем, что легло всё. */
+function ubur_nest(src, name) {
+    var item = src.projectItem, marks = null, s = null, before = ubur_ids(), i, k, c, whole = Number(src.end), clip;
+    for (k = 0; k < 2 && !clip; k++) {
+        try {
+            if (k === 0) { item.clearInPoint(); item.clearOutPoint(); }
+            else { marks = [src.getInPoint(), src.getOutPoint()]; src.setInPoint(0); src.setOutPoint(whole / UBUR_TPS); }
+        } catch (e) {}
+        s = app.project.createNewSequenceFromClips(name, [item], app.project.getInsertionBin());
+        if (!s || before[s.sequenceID]) {
+            s = null;
+            for (i = 0; i < app.project.sequences.numSequences; i++)
+                if (!before[app.project.sequences[i].sequenceID]) s = app.project.sequences[i];
+        }
+        if (marks) { try { src.setInPoint(Number(marks[0])); src.setOutPoint(Number(marks[1])); } catch (e2) {} }
+        c = s && s.videoTracks.numTracks ? s.videoTracks[0].clips : null;
+        if (c && c.numItems && Number(c[0].start.ticks) < UBUR_TPS && Number(c[0].end.ticks) - Number(c[0].start.ticks) > 0.97 * whole) clip = c[0];
+        else if (s) { app.project.deleteSequence(s); s = null; }
+    }
+    return s;
+}
+
 function ubur_nested(clip) {
     var it = clip.projectItem;
     if (!it) return 0;
@@ -221,7 +244,8 @@ var ubur_do = {
         var src = ubur_show(p.id), before = ubur_ids(), s = null, name = ubur_name(p.name);
         if (p.save) { try { app.project.save(); } catch (e) {} }
         if (p.nest) {
-            s = app.project.createNewSequenceFromClips(name, [src.projectItem], app.project.getInsertionBin());
+            s = ubur_nest(src, name);
+            if (!s) return ubur_fail("Premiere вложил в мультикам не всю запись. Снимите в исходной секвенции отметки входа и выхода (правой кнопкой по линейке → «Очистить вход и выход») и повторите. Исходная не тронута.");
         } else {
             src.clone();
         }
