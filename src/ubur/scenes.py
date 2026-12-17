@@ -113,7 +113,7 @@ def lips(tl: Timeline, cam: int, t: float, length: float = 4.0, cancel=None) -> 
         return None
     lm, m = faces.Landmarker(2, True), []
     try:
-        for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 480, cancel=cancel):
+        for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 480, cancel=cancel, light=True):
             f = lm(rgb, int(ts * 1000))
             if f:
                 m.append(max(f[0]["mouth"], 0.25 * f[0].get("jaw", 0)))
@@ -134,8 +134,9 @@ def verdict(score: Dict[int, float]) -> int:
     return k if score[k] >= LOUD and score[k] >= 1.35 * rest else -1
 
 
-def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[float], None]] = None, cancel=None) -> List[Span]:
-    """Кто в кадре этой камеры и когда."""
+def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[float], None]] = None, cancel=None,
+          only: Optional[int] = None) -> List[Span]:
+    """Кто в кадре этой камеры и когда. only — кого на ней уже узнали: если камера неподвижна, дальше можно не смотреть."""
     K, say = on.shape[0], progress or (lambda p: None)
     cover = [(a / tl.fps, b / tl.fps) for a, b in tl.vtrack(cam).coverage()]
     total = sum(b - a for a, b in cover)
@@ -186,8 +187,11 @@ def track(tl: Timeline, cam: int, on: np.ndarray, progress: Optional[Callable[[f
                     name[j] = sure[near]
         return name
 
+    look = sample(tl, cam, grid(max(6.0, total / 24)), cancel, lambda p: say(0.15 * p))
+    if len(look) >= 8 and only is not None and np.bincount(group(look)[1]).max() >= len(look) - 1:
+        return [(a, b, only) for a, b in cover]                   # камера стоит как вкопанная, а кто на ней — уже знаем
     step = max(6.0, total / 220)
-    sig = sample(tl, cam, grid(step), cancel, lambda p: say(0.4 * p))
+    sig = sample(tl, cam, grid(step), cancel, lambda p: say(0.15 + 0.25 * p))
     if len(sig) < 2:
         return []
     ts, lab, cen = group(sig)

@@ -23,9 +23,9 @@
   function view(c) { return { shots: D.shots, lanes: D.lanes, stats: D.stats, checks: state === "ready" ? [] : checks, warnings: [], pauses: [] }; }
 
   window.uBurMock = {
-    updater: { localVersion: function () { return "4.0.4"; }, check: function () { return Promise.resolve({ available: false, latest: "4.0.4" }); } },
+    updater: { localVersion: function () { return "4.0.5"; }, check: function () { return Promise.resolve({ available: false, latest: "4.0.5" }); } },
     core: function () {
-      var st = { hello: { version: "4.0.4", python: "3.12", system: "Демо", keys: { elevenlabs: state === "smart", claude: state === "smart" }, styles: styles }, info: null, desc: null, cfg: null, found: {}, who: {}, thumbs: {}, view: null, result: null };
+      var st = { hello: { version: "4.0.5", python: "3.12", system: "Демо", keys: { elevenlabs: state === "smart", claude: state === "smart" }, styles: styles }, info: null, desc: null, cfg: null, found: {}, who: {}, thumbs: {}, view: null, result: null };
       var api = {
         st: st, host: function () { return Promise.resolve({ ok: true }); }, hello: function () { return Promise.resolve(st.hello); },
         active: function () { return Promise.resolve(state === "empty" || state === "sync" ? { id: "" } : st.result ? { id: "s2", name: "Подкаст_07 — Далер — uBur" } : { id: info.id, name: info.name, end: info.end }); },
@@ -43,7 +43,7 @@
         talk: function () { return wait(50).then(function () { return { words: 1240, strong: 4, warnings: [] }; }); }, dropLook: function () {}, dropTalk: function () {},
         cut: async function (c, l, say) { for (var i = 0; i <= 10; i++) { say("Собираю монтаж", i / 10); await wait(5); } st.result = { id: "s2", name: "Подкаст_07 — Далер — uBur", stats: D.stats, checks: checks, notes: [] }; return st.result; },
         undo: function () { st.result = null; return Promise.resolve(); }, stop: function () {}, go: function () { return Promise.resolve(); }, keys: function () { return Promise.resolve({ elevenlabs: true, claude: true }); },
-        picked: function () { return Promise.resolve(["C0031.MP4", "C0032.MP4", "GX010044.MP4", "A7_0007.MP4", "DJI_01_фируз.wav", "DJI_02_далер.wav"].map(function (n) { return { path: "/Съёмка/" + n, name: n }; })); },
+        picked: function () { return Promise.resolve(["камера 1/C0031.MP4", "камера 1/C0032.MP4", "камера 2/GX010044.MP4", "камера 3/A7_0007.MP4", "рекордер 1/REC00201.wav", "рекордер 2/REC00377.wav"].map(function (n) { return { path: "/Съёмка/" + n, name: n }; })); },
         srt: function () { return Promise.resolve({ path: "/Проекты/uBur/Подкаст.srt" }); },
         check: function () { return Promise.resolve({ ok: true, rows: [{ name: "Python", ok: true, text: "3.12.4", must: true }, { name: "ffmpeg", ok: true, text: "7.1", must: true }, { name: "Лица", ok: true, text: "MediaPipe работает" }, { name: "Движок", ok: true, text: "кто говорит — 100 % верно", must: true }] }); },
         sync: function () { return Promise.resolve({ id: "s1", name: "Съёмка — синхрон", cams: [1, 2], mics: [1], notes: [] }); }

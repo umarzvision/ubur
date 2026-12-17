@@ -22,6 +22,7 @@ Project держит разобранную секвенцию и всё, что
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import math
 import os
@@ -77,6 +78,7 @@ class Project:
         self.levels: Dict[str, np.ndarray] = {}
         self.roles: Dict[str, voice.MicRole] = {}
         self.looks: Dict[int, picture.Look] = {}
+        self.views: Dict[int, faces.CamView] = {}                  # лица на камерах: смотрим один раз
         self.spans: Dict[str, List[scenes.Span]] = {}              # кто в кадре и когда — у камер, которые водят
         self.talked: Optional[speech.Talked] = None
         self._talk_sig = None
@@ -218,14 +220,22 @@ class Project:
         split = int(((cfg.get("split") or {}).get(own[0]) or 1) if len(own) == 1 else 1)
         return own, max(len(own), split)
 
+    def _seen(self, cfg: dict, n: int) -> List[Tuple[float, float, int]]:
+        seen = [(float(a), float(b), int(k)) for a, b, k in cfg.get("seen") or []]
+        return seen if {k for _, _, k in seen} == set(range(n)) else []      # примеры не на столько людей — не годятся
+
+    def faces_on(self, cams: Sequence[int], cancel=None) -> Dict[int, faces.CamView]:
+        new = [c for c in cams if c not in self.views]
+        if new:
+            self.views.update(faces.survey(self.tl, new, cancel=cancel))
+        return {c: self.views[c] for c in cams if c in self.views}
+
     def voices(self, cfg: dict) -> Voices:
         own, n = self.people(cfg)
         if not own:
             raise ProjectError("Не выбран ни один микрофон. Отметьте, на каких дорожках слышно людей.")
         sens = float(cfg.get("sens", 0.5) or 0)
-        seen = [(float(a), float(b), int(k)) for a, b, k in cfg.get("seen") or []]
-        if {k for _, _, k in seen} != set(range(n)):               # примеры не на столько людей — не годятся
-            seen = []
+        seen = self._seen(cfg, n)
         sig = (tuple(own), n, round(sens, 2), len(seen))
         if self._voice_sig == sig and self._voices is not None:
             return self._voices
@@ -257,7 +267,13 @@ class Project:
             say = progress or (lambda m, p: None)
             if progress:
                 progress("Смотрю, кто на какой камере", 0.02)
-            views = faces.survey(self.tl, usable, cancel=cancel)
+            views = {c: dataclasses.replace(q) for c, q in self.faces_on(usable, cancel).items()}
+            taught = [int(c) for c in cfg.get("seen_cams") or []]
+            if taught and len(taught) == K and self._seen(cfg, K):    # кто на какой камере, уже знаем: по ней голос и выучили
+                res = {f"V{c}": {"role": f"S{taught.index(c) + 1}" if c in taught else "wide" if c in views and views[c].seen >= 0.34 else "",
+                                 "sure": 0.9 if c in taught else 0.5, "faces": views[c].faces if c in views else 0, "lips": []} for c in cams}
+                self.spans = {}
+                return res
             if K > 1:
                 faces.lips(self.tl, usable, v.on, views, progress=lambda m, p: say(m, 0.4 * p), cancel=cancel)
             role, sure = faces.assign(views, K)
@@ -265,7 +281,9 @@ class Project:
                              "lips": [round(1000 * x, 1) for x in views[c].lips] if c in views else []} for c in cams}
             near = [c for c in usable if K > 1 and views[c].seen >= 0.34 and views[c].faces < 2]
             for n, c in enumerate(near):
-                spans = scenes.track(self.tl, c, v.on, lambda p: say("Смотрю, на кого и когда направлена камера", 0.4 + 0.6 * (n + p) / len(near)), cancel)
+                d = res[f"V{c}"]
+                only = int(d["role"][1:]) - 1 if re.fullmatch(r"S\d+", d["role"]) and d["sure"] >= 0.5 else None
+                spans = scenes.track(self.tl, c, v.on, lambda p: say("Смотрю, на кого и когда направлена камера", 0.4 + 0.6 * (n + p) / len(near)), cancel, only)
                 _by_spans(res[f"V{c}"], spans, K)
             self.spans = {i: d["spans"] for i, d in res.items() if d.get("spans")}
             _one_each(res, K)
@@ -282,7 +300,7 @@ class Project:
         cams = [c["index"] for c in self.cams if c["kind"] == "camera" and not c["offline"]]
         say = progress or (lambda m, p: None)
         try:
-            views = faces.survey(self.tl, cams, cancel=cancel)
+            views = self.faces_on(cams, cancel)
             near = [c for c in cams if views[c].seen >= 0.34 and views[c].faces < 1.5 and views[c].size >= 0.16]
             if len(near) < 2:
                 return [], 0
@@ -291,7 +309,7 @@ class Project:
         except (faces.NoFaces, media.MediaError):
             return [], 0
         mine = [c for c in near if sum(q[2] == c for q in got) >= 2]
-        return [(round(a, 2), round(b, 2), mine.index(c)) for a, b, c in got if c in mine] if len(mine) > 1 else [], len(near)
+        return [(round(a, 2), round(b, 2), c) for a, b, c in got if c in mine] if len(mine) > 1 else [], len(near)
 
     def guess_cams(self, found: Dict[str, dict], K: int) -> Dict[str, str]:
         """Роли всем камерам: что узнали — ставим, остальное раскладываем по порядку дорожек (панель попросит проверить)."""
@@ -755,7 +773,8 @@ def auto(pr: Project, progress: Progress = None, cancel=None, cfg: Optional[dict
         taught, near = pr.by_lips(cfg, progress, cancel)
         seen = max(seen, near)                                     # губ не видно — хотя бы столько голосов, сколько крупных камер
         if taught:
-            cfg["split"], cfg["seen"] = {own[0]: len({k for _, _, k in taught})}, taught
+            cams = sorted({c for _, _, c in taught})
+            cfg["split"], cfg["seen"], cfg["seen_cams"] = {own[0]: len(cams)}, [(a, b, cams.index(c)) for a, b, c in taught], cams
             who = pr.who(cfg, progress, cancel)
             n = pr.people(cfg)[1]
         elif seen > 1:

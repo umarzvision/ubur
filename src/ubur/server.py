@@ -225,12 +225,16 @@ def serve(inp, out) -> None:
 
     def run(q: dict) -> None:
         i, cmd, stop = q.get("id"), str(q.get("cmd")), jobs[q.get("id")]
-        last = [0.0]
+        last, part_of = [0.0], ["", time.time()]
 
         def say(text: str, part: float = 0.0) -> None:
             if stop.is_set():
                 raise media.Cancelled()
             now = time.time()
+            if text != part_of[0]:                                # в журнал — сколько занял каждый шаг
+                if part_of[0] and now - part_of[1] > 3:
+                    log(f"   {part_of[0]}: {now - part_of[1]:.0f} с")
+                part_of[:] = [text, now]
             if now - last[0] > 0.1 or part >= 1:
                 last[0] = now
                 send({"id": i, "p": round(float(part), 3), "m": text})
@@ -244,6 +248,8 @@ def serve(inp, out) -> None:
                 raise media.Cancelled()
             send({"id": i, "ok": True, "r": r})
             if cmd != "plan":
+                if part_of[0] and time.time() - part_of[1] > 3:
+                    log(f"   {part_of[0]}: {time.time() - part_of[1]:.0f} с")
                 log(f"{cmd}: {time.time() - t0:.1f} с")
         except media.Cancelled:
             send({"id": i, "ok": False, "cancelled": True, "error": "Остановлено"})

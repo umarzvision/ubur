@@ -129,10 +129,11 @@
       "<b class='big'>" + esc(a.name) + "</b><div class='hint'>" + S.tc(t) + " · исходную секвенцию uBur не меняет, монтаж будет в новой</div>" +
       "<div class='how'><div><i>1</i><span>Послушаю микрофоны: кто и когда говорит</span></div><div><i>2</i><span>Посмотрю камеры: кто на какой</span></div>" +
       "<div><i>3</i><span>Покажу монтаж. Поправите — и готово</span></div></div>" +
-      "<div class='alt'><span class='hint'>Съёмка ещё не синхронизирована?</span><button class='btn' id='toSync'>Собрать из файлов</button></div>" :
-      "<b class='big'>Откройте секвенцию со съёмкой</b><div class='hint'>Камеры друг над другом, под ними звук: синхронная секвенция или готовый мультикам.</div>" +
-      "<div class='alt'><span class='hint'>Есть только файлы с камер и рекордеров?</span><button class='btn y' id='toSync'>Собрать из файлов</button></div>";
-    $("#toSync").onclick = function () { ui.sync = true; show("#sync", true); paintHero(); pollFiles(); };
+      "<div class='alt'><span class='hint'>Камеры и звук ещё не подогнаны друг к другу?</span><button class='btn' id='toSync'>Синхронизировать файлы</button></div>" :
+      "<b class='big'>С чего начнём?</b>" +
+      "<div class='way'><b>Есть только файлы с камер и рекордеров</b><span class='hint'>uBur подгонит их друг к другу по звуку и соберёт секвенцию</span><button class='btn y' id='toSync'>Синхронизировать файлы</button></div>" +
+      "<div class='way'><b>Синхронная секвенция уже есть</b><span class='hint'>Откройте её на таймлайне: камеры друг над другом, под ними звук. Подойдёт и готовый мультикам</span></div>";
+    $("#toSync").onclick = function () { ui.sync = true; ui.files = []; ui.why = ""; show("#sync", true); show("#synced", false); paintFiles(); paintHero(); pollFiles(); };
     paintBar();
   }
   function paintBar() {
@@ -511,37 +512,81 @@
 
   // ---------------------------------------------------------------- собрать из файлов
   var VID = /\.(mp4|mov|mxf|mts|m2ts|avi|mkv|braw|crm|r3d|insv)$/i, AUD = /\.(wav|mp3|m4a|aac|aif|aiff|flac|ogg|wma)$/i;
+  var JUNK = /^(\.|adobe premiere|ubur$|proxy|proxies|прокси|pluraleyes|peaks?$|cache|thmbnl|sub$)/i;       // служебное и черновики
+  function media(p) { return !/(^|[\\\/])\._/.test(p) && (VID.test(p) || AUD.test(p)); }
+  // Что снимало и писало: папка = камера или рекордер
+  function devices() {
+    var by = {}, order = [];
+    ui.files.forEach(function (f) {
+      var v = VID.test(f.path), d = f.path.replace(/[\\\/][^\\\/]*$/, ""), k = (v ? "v" : "a") + d;
+      if (!by[k]) { by[k] = { video: v, dir: file(d) || d, key: k, files: [] }; order.push(by[k]); }
+      by[k].files.push(f);
+    });
+    return order.sort(function (a, b) { return a.video === b.video ? (a.dir < b.dir ? -1 : 1) : a.video ? -1 : 1; });
+  }
   function paintFiles() {
-    var f = ui.files.filter(function (x) { return VID.test(x.path) || AUD.test(x.path); });
-    ui.files = f;
-    $("#syncList").innerHTML = f.length ? "<div class='files'>" + f.map(function (x) { return "<div><span title='" + esc(x.path) + "'>" + esc(x.name || file(x.path)) + "</span><span>" + (VID.test(x.path) ? "камера" : "звук") + "</span></div>"; }).join("") + "</div>" :
-      "<div class='note'>Пока ничего не выделено</div>";
-    $("#syncGo").disabled = f.length < 2;
-    $("#syncGo").title = many(f.length, "файл", "файла", "файлов");
+    ui.files = ui.files.filter(function (x) { return media(x.path); });
+    var d = devices(), n = ui.files.length, cams = d.filter(function (x) { return x.video; }).length;
+    show("#syncHow", !n);
+    $("#syncList").innerHTML = (n ? "<div class='hint'>Проверьте, что всё от одной съёмки. Лишнее уберите крестиком.</div><div class='files'>" + d.map(function (x, i) {
+      return "<div title='" + esc(x.files.map(function (f) { return f.name || file(f.path); }).join(", ")) + "'><span><b>" + (x.video ? "Видео" : "Звук") + "</b> · " + esc(x.dir) + "</span><span>" +
+        many(x.files.length, "файл", "файла", "файлов") + " <button class='x' data-i='" + i + "'>✕</button></span></div>"; }).join("") + "</div>" : "") +
+      (n === 1 ? "<div class='note'>Нужно хотя бы два файла: сверять не с чем</div>" : n && !cams ? "<div class='note'>Видео не нашлось, только звук</div>" : "") +
+      (ui.why ? "<div class='note'>" + esc(ui.why) + "</div>" : "");
+    $("#syncList").querySelectorAll("button").forEach(function (b) {
+      b.onclick = function () { var gone = d[+b.dataset.i].files; ui.files = ui.files.filter(function (f) { return gone.indexOf(f) < 0; }); paintFiles(); };
+    });
+    show("#syncGo", n > 1); $("#syncN").textContent = many(n, "файл", "файла", "файлов");
+    $("#syncDir").textContent = n ? "Другая папка…" : "Выбрать папку съёмки…";
+    $("#syncDir").classList.toggle("y", !n);
   }
-  var sig = "";
-  async function pollFiles() {
-    if (!ui.sync || ui.quiet || ui.picked) return;
-    try { var f = await core.picked(), g = JSON.stringify(f); if (g !== sig) { sig = g; ui.files = f; paintFiles(); } } catch (e) { log(e.message); }
-    if (!$("#syncList").innerHTML) paintFiles();
+  function walk(dir, deep, out) {
+    var fs = req("fs"), path = req("path"), list = [];
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
+    list.sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (e) {
+      if (JUNK.test(e.name) || out.length > 400) return;
+      var p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (deep < 5) walk(p, deep + 1, out); } else if (media(p)) out.push({ path: p, name: e.name });
+    });
+    return out;
   }
-  $("#syncX").onclick = function () { ui.sync = false; ui.picked = false; sig = ""; show("#sync", false); paintHero(); };
+  function local(p) { p = String(p).replace(/^file:\/\//, ""); try { p = decodeURI(p); } catch (e) {} return /^\/[A-Za-z]:/.test(p) ? p.slice(1) : p; }
+  function ask(dir, title) { var r = window.cep.fs.showOpenDialogEx(!dir, dir, title, "", []); return r && r.data && r.data.length ? r.data.map(local) : []; }
+  ui.takeFolder = function (d) { ui.files = walk(d, 0, []); ui.why = ui.files.length ? "" : "В папке «" + file(d) + "» нет ни видео, ни звука"; paintFiles(); };
+  $("#syncDir").onclick = function () { if (mock) return; var r = ask(true, "Папка со съёмкой: видео с камер и звук с рекордеров"); if (r.length) ui.takeFolder(r[0]); };
   $("#syncPick").onclick = function () {
     if (mock) return;
-    var r = window.cep.fs.showOpenDialogEx(true, false, "Файлы одной съёмки", "", []);
-    if (r && r.data && r.data.length) { ui.picked = true; ui.files = r.data.map(function (p) { p = decodeURI(String(p).replace(/^file:\/\//, "")); return { path: p, name: file(p) }; }); paintFiles(); }
+    var r = ask(false, "Видео с камер и звук с рекордеров одной съёмки");
+    if (r.length) { ui.why = ""; ui.files = r.map(function (p) { return { path: p, name: file(p) }; }); paintFiles(); }
   };
+  // Выделили в окне проекта — предлагаем взять это
+  async function pollFiles() {
+    if (!ui.sync || ui.quiet) return;
+    try {
+      var f = (await core.picked()).filter(function (x) { return media(x.path); });
+      show("#syncSel", f.length > 1); $("#syncSel").textContent = "Взять выделенное в проекте: " + f.length;
+      $("#syncSel").onclick = function () { ui.why = ""; ui.files = f; paintFiles(); };
+    } catch (e) { log(e.message); }
+  }
+  $("#syncX").onclick = function () { ui.sync = false; ui.files = []; show("#sync", false); paintHero(); };
+  function paintSynced(r) {
+    var box = $("#synced"), bad = r.notes || [];
+    show("#synced", true);
+    box.innerHTML = "<div class='line'><b class='ok'>✓ Файлы синхронизированы</b><button class='x'>✕</button></div><div class='hint' style='margin-top:4px'>Секвенция «" + esc(r.name) + "» открыта на таймлайне: " +
+      many(r.cams.length, "камера", "камеры", "камер") + ", " + many(r.mics.length, "рекордер", "рекордера", "рекордеров") + ".</div>" + bad.map(function (n) { return "<div class='note'>" + esc(n) + "</div>"; }).join("");
+    box.querySelector("button").onclick = function () { show("#synced", false); };
+  }
   $("#syncGo").onclick = async function () {
-    calm(); ui.quiet = true; show("#bar", true); work(true);
+    calm(); ui.quiet = true; show("#bar", true); show("#sync", false); work(true);
     var ok = false;
     try {
       await hostReady;
       var r = await core.sync(ui.files.map(function (f) { return f.path; }), "Съёмка — синхрон", say);
       (r.notes || []).forEach(function (n) { log("⚠ " + n); });
       log("✓ Собрана «" + r.name + "»: камер " + r.cams.length + ", рекордеров " + r.mics.length);
-      ui.active = { id: r.id, name: r.name }; ui.sync = false; ui.picked = false; show("#sync", false); st.view = null; ok = true;
-      ui.notes = r.notes;
-    } catch (e) { oops(e, "Синхронизация"); }
+      ui.active = { id: r.id, name: r.name }; ui.sync = false; ui.files = []; show("#sync", false); st.view = null; ok = true;
+      paintSynced(r);
+    } catch (e) { show("#sync", true); oops(e, "Синхронизация"); }
     ui.quiet = false; work(false); paintHero();
     if (ok) read();
   };

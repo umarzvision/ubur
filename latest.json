@@ -1,8 +1,8 @@
 {
- "version": "4.0.4",
- "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.4.zip",
- "sha256": "076676f5cfd4e61fbde67c6fd4ba1f147a16bb6a746a56b0d3f8030166e62c24",
+ "version": "4.0.5",
+ "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.5.zip",
+ "sha256": "d4ba37d5ca2aabd1dcd6dc39ab007e36028940dd5c3c588a17843d944699c63a",
  "setup": "https://github.com/umarzvision/ubur/raw/main/uBur_Setup.exe",
  "dmg": "https://github.com/umarzvision/ubur/raw/main/uBur.dmg",
- "notes": "«Мультикам» понимает проекты старых версий Premiere, а при любой неудаче собирает монтаж слоями. Один микрофон на нескольких: uBur учит голоса по губам."
+ "notes": "Разбор съёмки в разы быстрее. Новый понятный режим «Синхронизировать файлы»: указали папку, uBur подогнал камеры и звук сам."
 }

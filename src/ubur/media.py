@@ -296,14 +296,16 @@ def _fit_size(path: str, width: int) -> Tuple[int, int, str]:
 
 
 def read_frames(path: str, start: float, dur: float, fps: float, width: int, hwaccel: bool = True,
-                cancel: Optional[threading.Event] = None) -> Iterator[Tuple[float, np.ndarray]]:
-    """Кадры (секунда от start, RGB uint8) шириной width."""
+                cancel: Optional[threading.Event] = None, light: bool = False) -> Iterator[Tuple[float, np.ndarray]]:
+    """Кадры (секунда от start, RGB uint8) шириной width. light — без промежуточных кадров: для губ хватает, а 4K идёт вдвое быстрее."""
     W, H, key = _fit_size(path, width)
     tries = [True, False] if hwaccel and _hw_ok.get(key, True) else [False]
     for hw in tries:
         cmd = [FFMPEG, "-nostdin", "-v", "error"]
         if hw:
             cmd += ["-hwaccel", "auto"]
+        if light and (probe(path)["video"] or {}).get("fps", 0) > 45:
+            cmd += ["-skip_frame", "noref"]
         cmd += ["-ss", f"{max(0.0, start):.3f}", "-t", f"{dur:.3f}", "-i", path, "-an", "-sn", "-dn",
                 "-vf", f"fps={fps:.4f},scale={W}:{H}:flags=fast_bilinear", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=W * H * 6, **_NOWIN)
@@ -429,6 +431,21 @@ def pick_frames(path: str, times: Sequence[float], width: int, cancel: Optional[
     near — хватит ближайшего опорного кадра: так в разы быстрее."""
     fast = ["-noaccurate_seek", "-skip_frame", "nokey"] if near else []
     W, H, _ = _fit_size(path, width)
+    times = list(times)
+    if near and len(times) > 1:                                          # пачкой: на Windows каждый лишний запуск ffmpeg — это секунды
+        left: List[float] = []
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            packs = [times[k:k + 8] for k in range(0, len(times), 8)]
+            for k in range(0, len(packs), 3):
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                for pack, raw in zip(packs[k:k + 3], ex.map(lambda q: _pack(path, q, W, H), packs[k:k + 3])):
+                    if raw is None:
+                        left += pack
+                        continue
+                    for i, t in enumerate(pack):
+                        yield t, raw[i]
+        times = left
 
     def one(t: float):
         if cancel is not None and cancel.is_set():
@@ -446,6 +463,22 @@ def pick_frames(path: str, times: Sequence[float], width: int, cancel: Optional[
                     yield t, np.frombuffer(b, np.uint8).reshape(H, W, 3)
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
+
+
+def _pack(path: str, times: Sequence[float], W: int, H: int) -> Optional[np.ndarray]:
+    """Несколько опорных кадров одним запуском. None — кадров пришло не столько, сколько просили: возьмём по одному."""
+    cmd = [FFMPEG, "-nostdin", "-v", "error"]
+    for t in times:
+        cmd += ["-threads", "1", "-noaccurate_seek", "-skip_frame", "nokey", "-ss", f"{max(0.0, t):.3f}", "-i", path]
+    n = len(times)
+    graph = "".join(f"[{i}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale={W}:{H}:flags=fast_bilinear,format=rgb24,setsar=1[v{i}];" for i in range(n))
+    cmd += ["-filter_complex", graph + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1[o]", "-map", "[o]"] + _passthrough()
+    cmd += ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    try:
+        raw = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90, **_NOWIN).stdout
+    except subprocess.TimeoutExpired:
+        return None
+    return np.frombuffer(raw, np.uint8).reshape(n, H, W, 3) if len(raw) == n * W * H * 3 else None
 
 
 def grab_frame(path: str, t: float, width: int = 320, out: Optional[str] = None) -> Optional[bytes]:

@@ -26,11 +26,19 @@
 
   <!-- сборка из файлов -->
   <div class="card hide" id="sync">
-    <div class="ttl"><span>Собрать из файлов</span><button class="x" id="syncX" title="Закрыть">✕</button></div>
-    <div class="hint">Выделите в окне проекта всё, что снято и записано на одной съёмке: видео со всех камер и звук с рекордеров. uBur сам найдёт общий звук и разложит по дорожкам.</div>
+    <div class="ttl"><span>Синхронизация файлов</span><button class="x" id="syncX" title="Вернуться">✕ назад</button></div>
+    <div id="syncHow">
+      <b class="big">Укажите папку со съёмкой</b>
+      <div class="how"><div><i>1</i><span>Вы выбираете одну папку, где лежит всё: видео с камер и звук с рекордеров. Вложенные папки uBur обойдёт сам</span></div>
+        <div><i>2</i><span>uBur сверит звук всех файлов и поставит их друг под другом, камера к камере</span></div>
+        <div><i>3</i><span>Откроется новая секвенция «Съёмка — синхрон». Её можно сразу монтировать</span></div></div>
+    </div>
     <div id="syncList"></div>
-    <div class="line" style="margin-top:9px"><button class="btn" id="syncPick">Выбрать на диске…</button><button class="btn y" id="syncGo" disabled>Синхронизировать</button></div>
+    <div class="sync-btns"><button class="btn y" id="syncDir">Выбрать папку съёмки…</button><button class="btn" id="syncPick">Выбрать файлы…</button><button class="btn hide" id="syncSel"></button></div>
+    <button class="go hide" id="syncGo" style="margin-top:10px"><span>Синхронизировать</span><small id="syncN"></small></button>
   </div>
+
+  <div class="card hide" id="synced"></div>
 
   <!-- результат -->
   <div class="card hide" id="done"></div>

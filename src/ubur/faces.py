@@ -125,6 +125,7 @@ def survey(tl: Timeline, cams: Sequence[int], n: int = 9, cancel=None) -> Dict[i
             cov = [(a / tl.fps, b / tl.fps) for a, b in tr.coverage()] if tr else []
             total = sum(b - a for a, b in cov)
             cnt, size = [], []
+            at_file: Dict[str, List[float]] = {}
             for k in range(n):
                 at, t = total * (k + 0.5) / n, None
                 for a, b in cov:
@@ -133,14 +134,14 @@ def survey(tl: Timeline, cams: Sequence[int], n: int = 9, cancel=None) -> Dict[i
                         break
                     at -= b - a
                 src = source_at(tr, t) if t is not None else None
-                if not src:
-                    continue
-                for _, rgb in media.read_frames(src[0], src[1], 0.2, 10, 960, cancel=cancel):
+                if src:
+                    at_file.setdefault(src[0], []).append(src[1])
+            for path, when in at_file.items():
+                for _, rgb in media.pick_frames(path, when, 960, cancel, near=True):
                     f = lm(rgb)
                     big = f[0]["h"] if f else 0
                     cnt.append(sum(1 for x in f if x["h"] > 0.45 * big) if f else 0)
                     size.append(big)
-                    break
             if cnt:
                 v.faces, v.seen = float(np.median(cnt)), float(np.mean(np.array(cnt) > 0))
                 v.size = float(np.median([s for s in size if s > 0])) if any(size) else 0.0
@@ -208,7 +209,7 @@ def lips(tl: Timeline, cams: Sequence[int], on: np.ndarray, views: Dict[int, Cam
                 lm = Landmarker(6 if wide else 2, True)
                 tracks: List[dict] = []
                 try:
-                    for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 960 if wide else 480, cancel=cancel):
+                    for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 960 if wide else 480, cancel=cancel, light=True):
                         for f in lm(rgb, int(ts * 1000)):
                             near = min(tracks, key=lambda q: abs(q["x"] - f["x"]), default=None)
                             if near is None or abs(near["x"] - f["x"]) > 0.6 * max(f["w"], 0.05):
@@ -243,7 +244,7 @@ def lips(tl: Timeline, cams: Sequence[int], on: np.ndarray, views: Dict[int, Cam
         list(ex.map(one, cams))
 
 
-def speakers(tl: Timeline, cams: Sequence[int], on: np.ndarray, want: int = 36, length: float = 3.0,
+def speakers(tl: Timeline, cams: Sequence[int], on: np.ndarray, want: int = 36, length: float = 2.6, enough: int = 5,
              progress: Optional[Callable[[float], None]] = None, cancel=None) -> List[Tuple[float, float, int]]:
     """Микрофон один на всех, зато у каждого своя камера. Смотрим короткие места по всей записи: у кого шевелятся губы, тот и говорит.
     Возвращает [(начало, конец, камера)]. Где спорно — молчим."""
@@ -268,7 +269,7 @@ def speakers(tl: Timeline, cams: Sequence[int], on: np.ndarray, want: int = 36, 
         if src:
             lm = Landmarker(2, True)
             try:
-                for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 480, cancel=cancel):
+                for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 480, cancel=cancel, light=True):
                     f = lm(rgb, int(ts * 1000))
                     if f:
                         m.append(max(f[0]["mouth"], 0.25 * f[0].get("jaw", 0)))
@@ -277,16 +278,28 @@ def speakers(tl: Timeline, cams: Sequence[int], on: np.ndarray, want: int = 36, 
         with lock:
             done[0] += 1
             if progress:
-                progress(done[0] / (len(times) * len(cams)))
+                progress(min(1.0, done[0] / (len(times) * len(cams))))
         x = np.array(m)
         return float(np.sqrt(np.mean((x - smooth(x, 9)) ** 2))) if len(m) >= 15 else 0.0
+    # порядок вразнобой по всей записи: как только примеров на каждого достаточно, дальше не смотрим
+    order = [times[i] for s in range(3) for i in range(s, len(times), 3)]
+    rows: List[List[float]] = []
+    res: List[Tuple[float, float, int]] = []
     with ThreadPoolExecutor(max_workers=threads()) as ex:
-        got = np.array(list(ex.map(one, [(ci, t) for t in times for ci in cams]))).reshape(len(times), len(cams))
-    if not len(times):
-        return []
+        for k in range(0, len(order), 12):
+            part = order[k:k + 12]
+            got = list(ex.map(one, [(ci, t) for t in part for ci in cams]))
+            rows += [got[i:i + len(cams)] for i in range(0, len(got), len(cams))]
+            res = _by_mouth(order, np.array(rows), cams, length)
+            if min(sum(q[2] == c for q in res) for c in cams) >= enough:
+                break
+    return sorted(res)
+
+
+def _by_mouth(times: Sequence[float], got: np.ndarray, cams: Sequence[int], length: float) -> List[Tuple[float, float, int]]:
     usual = np.median(got, axis=0)                                # у одного лицо крупнее, у другого усы: мерка у каждой камеры своя
     peak = np.maximum(np.percentile(got, 90, axis=0), 0.004)
-    res = []
+    res: List[Tuple[float, float, int]] = []
     for t, row in zip(times, got):
         r = row / peak
         k = int(r.argmax())

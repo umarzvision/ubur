@@ -173,3 +173,9 @@ input[type=range]:focus::-webkit-slider-thumb{background:#fff}
   .foot .line{flex-wrap:wrap}
   .sl{grid-template-columns:70px 1fr 56px}
 }
+
+.files div button.x{margin-left:6px}
+.sync-btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
+#sync .go{width:100%}
+.way{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:10px;padding:10px 11px;border:1px solid var(--line2);border-radius:9px}
+.way .btn{margin-top:5px}

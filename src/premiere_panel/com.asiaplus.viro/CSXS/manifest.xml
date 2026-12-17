@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.asiaplus.viro" ExtensionBundleVersion="4.0.4" ExtensionBundleName="uBur"
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.asiaplus.viro" ExtensionBundleVersion="4.0.5" ExtensionBundleName="uBur"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.asiaplus.viro.panel" Version="4.0.4"/>
+    <Extension Id="com.asiaplus.viro.panel" Version="4.0.5"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

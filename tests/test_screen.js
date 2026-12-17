@@ -124,13 +124,26 @@ const tests = {
   async "нет секвенции → сборка из выделенных файлов → сразу разбор"() {
     const files = ["C0001.MP4", "A7_0003.MP4", "Фируз.wav", "REC 2 & гость.wav"].map(n => new Item(n, path.join(dir, n)));
     const p = await open({ picked: files });
-    await p.until(() => /Откройте секвенцию/.test(p.text("#hero")), "пустой проект");
+    await p.until(() => /С чего начнём/.test(p.text("#hero")), "пустой проект");
     assert(!p.vis("#bar"));
     p.click("#toSync");
-    await p.until(() => /Фируз\.wav/.test(p.text("#syncList")) && !p.$("#syncGo").disabled, "файлы");
+    assert(p.vis("#syncHow") && !p.vis("#syncGo"), "сначала — что делать, а не мёртвая кнопка");
+    await p.until(() => p.vis("#syncSel") && /4/.test(p.text("#syncSel")), "выделенное в проекте");
+    p.click("#syncSel");
+    assert(p.vis("#syncGo") && !p.vis("#syncHow") && /Видео.*2 файла.*Звук.*2 файла/s.test(p.text("#syncList")), p.text("#syncList"));
+    // папка целиком: вложенные — да, служебное и черновики — нет
+    const d = path.join(tmp, "съёмка"), put = f => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), ""); };
+    ["кам01/C1.MP4", "кам01/C2.MP4", "кам01/._C1.MP4", "кам01/C1M01.XML", "звук/01/R1.WAV", "звук/01/pluraleyes_drift_corrected/R1-1.wav", "Adobe Premiere Pro Audio Previews/x.wav", "Proxy/C1.MP4"].forEach(put);
+    p.dom.window.cep = { fs: { showOpenDialogEx: (m, dir) => ({ data: dir ? ["file://" + encodeURI(d)] : [] }) } };
+    p.click("#syncDir");
+    assert(/кам01.*2 файла.*01.*1 файл/s.test(p.text("#syncList")) && /3 файла/.test(p.text("#syncN")), p.text("#syncList"));
+    p.$("#syncList button").click();
+    assert(!p.vis("#syncGo") && /хотя бы два/.test(p.text("#syncList")));
+    await p.until(() => p.vis("#syncSel"), "выделенное"); p.click("#syncSel");
     p.click("#syncGo");
     await p.until(() => p.vis("#work") && p.vis("#go"), "синхронизация и разбор", 60000);
     assert.match(p.text("#seq"), /синхрон/);
+    assert.match(p.text("#synced"), /синхронизированы.*2 камеры, 2 рекордера/s);
     assert.deepStrictEqual(p.errors, []);
     p.close();
   },
