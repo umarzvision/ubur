@@ -211,15 +211,17 @@ function make(opts) {
     } };
   } } };
   class Time { getFormatted(rate) { const frame = Number(rate.ticks), fps = Math.round(TPS / frame), f = Math.round(Number(this.ticks) / frame), z = n => String(n).padStart(2, "0"), s = Math.floor(f / fps); return [z(Math.floor(s / 3600)), z(Math.floor(s / 60) % 60), z(s % 60), z(f % fps)].join(":"); } }
+  const world = {}, Folder = { selectDialog: () => { const p = world.folder ? world.folder() : ""; return p ? { fsName: p } : null; } };
   class File { constructor(p) { this.p = p; } get exists() { return fs.existsSync(this.p); } get fsName() { return this.p; } get length() { return fs.existsSync(this.p) ? fs.statSync(this.p).size : 0; }
     copy(to) { if (opts.noCopy) return false; fs.copyFileSync(this.p, to); return true; } remove() { fs.unlinkSync(this.p); return true; } }
 
   // Скрипт исполняем так же, как панель: одной строкой, без не-латинских букв
-  const ctx = vm.createContext({ app, qe, Time, File, ProjectItemType: { BIN: 2, ROOT: 3, CLIP: 1 } });
+  const ctx = vm.createContext({ app, qe, Time, File, Folder, ProjectItemType: { BIN: 2, ROOT: 3, CLIP: 1 } });
   const host = fs.readFileSync(path.join(__dirname, "../src/premiere_panel/com.asiaplus.viro/jsx/host.jsx"), "utf8");
   vm.runInContext(host.replace(/[^\x00-\x7f]/g, c => "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4)), ctx);
-  return { app, evalES: code => new Promise((ok, no) => { if (app.dead) return; try { const r = vm.runInContext(code, ctx); if (!app.dead) ok(String(r)); } catch (e) { ok("EvalScript error. " + e.message); } }),
-    open: xml => { const s = fromXML(app.project, xml); app.project.seqs.push(s); app.project.activeSequence = s; return s; } };
+  Object.assign(world, { app, evalES: code => new Promise((ok, no) => { if (app.dead) return; try { const r = vm.runInContext(code, ctx); if (!app.dead) ok(String(r)); } catch (e) { ok("EvalScript error. " + e.message); } }),
+    open: xml => { const s = fromXML(app.project, xml); app.project.seqs.push(s); app.project.activeSequence = s; return s; } });
+  return world;
 }
 
 module.exports = { make, fromXML, Item, Clip, Track, Seq, TPS };

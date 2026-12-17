@@ -134,11 +134,30 @@ const tests = {
     // папка целиком: вложенные — да, служебное и черновики — нет
     const d = path.join(tmp, "съёмка"), put = f => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), ""); };
     ["кам01/C1.MP4", "кам01/C2.MP4", "кам01/._C1.MP4", "кам01/C1M01.XML", "звук/01/R1.WAV", "звук/01/pluraleyes_drift_corrected/R1-1.wav", "Adobe Premiere Pro Audio Previews/x.wav", "Proxy/C1.MP4"].forEach(put);
-    p.dom.window.cep = { fs: { showOpenDialogEx: (m, dir) => ({ data: dir ? ["file://" + encodeURI(d)] : [] }) } };
+    p.click("#syncClear");
+    assert(p.vis("#syncHow"));
+    p.w.folder = () => d;
     p.click("#syncDir");
-    assert(/кам01.*2 файла.*01.*1 файл/s.test(p.text("#syncList")) && /3 файла/.test(p.text("#syncN")), p.text("#syncList"));
+    await p.until(() => /3 файла/.test(p.text("#syncN")), "папка через Premiere");
+    assert(/кам01.*2 файла.*01.*1 файл/s.test(p.text("#syncList")), p.text("#syncList"));
+    // Premiere окно не открыл — открывает панель; папка без съёмки — говорим словами, выбранное не теряем
+    p.w.folder = () => { throw new Error("нет окна"); };
+    const empty = path.join(tmp, "пусто"); fs.mkdirSync(empty);
+    let many = [];
+    p.dom.window.cep = { fs: { showOpenDialogEx: (m, dir) => ({ err: 0, data: dir ? ["file://" + encodeURI(empty)] : many }) } };
+    p.click("#syncDir");
+    await p.until(() => /нет ни видео, ни звука/.test(p.text("#syncList")), "пустая папка");
+    assert.match(p.text("#syncN"), /3 файла/);
+    // файлы частями: второе видео, потом звук — всё складывается, повторы не двоятся
+    p.click("#syncClear");
+    for (const [f, n] of [["кам01/C1.MP4", 1], ["кам01/C2.MP4", 2], ["звук/01/R1.WAV", 3], ["звук/01/R1.WAV", 3]]) {
+      many = [path.join(d, f)]; p.click("#syncPick");
+      await p.until(() => new RegExp(n + " файл").test(p.text("#syncN")), f);
+    }
+    assert(/Видео.*2 файла.*Звук.*1 файл/s.test(p.text("#syncList")));
     p.$("#syncList button").click();
     assert(!p.vis("#syncGo") && /хотя бы два/.test(p.text("#syncList")));
+    p.click("#syncClear");
     await p.until(() => p.vis("#syncSel"), "выделенное"); p.click("#syncSel");
     p.click("#syncGo");
     await p.until(() => p.vis("#work") && p.vis("#go"), "синхронизация и разбор", 60000);

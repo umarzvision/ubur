@@ -427,6 +427,12 @@ var ubur_do = {
 
     save: function () { app.project.save(); return { ok: true, path: app.project.path }; },
 
+    // Окно выбора папки от самого Premiere
+    folder: function (p) {
+        var f = Folder.selectDialog(p.title || "");
+        return { ok: true, path: f ? f.fsName : "" };
+    },
+
     // Что выделено в окне проекта: файлы для синхронизации
     picked: function () {
         var sel = null, out = [];
