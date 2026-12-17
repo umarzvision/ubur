@@ -109,6 +109,91 @@ function ubur_nest(src, name) {
     return s;
 }
 
+function ubur_clone(src) {
+    var before = ubur_ids();
+    src.clone();
+    for (var i = 0; i < app.project.sequences.numSequences; i++)
+        if (!before[app.project.sequences[i].sequenceID]) return app.project.sequences[i];
+    return null;
+}
+
+function ubur_at(ticks) { var t = new Time(); t.ticks = String(ticks); return t; }
+
+function ubur_is(clip, item) { try { return !!clip.projectItem && clip.projectItem.nodeId === item.nodeId; } catch (e) { return false; } }
+
+// Перечень звука секвенции: что, на какой дорожке и где лежит
+function ubur_sound(s) {
+    var r = [], a, c, clips;
+    for (a = 0; a < s.audioTracks.numTracks; a++) {
+        clips = s.audioTracks[a].clips;
+        for (c = 0; c < clips.numItems; c++) r.push([a, clips[c].name, clips[c].start.ticks, clips[c].end.ticks, clips[c].inPoint.ticks].join("|"));
+    }
+    return r.join("\n");
+}
+
+/* Мультикам, под которым остаются все звуковые дорожки. Если просто вложить секвенцию, Premiere сведёт её звук в одну дорожку.
+   Поэтому берём копию исходной, убираем из неё картинку и кладём сверху исходную мультикам-клипом, а её сведённый звук удаляем.
+   Premiere разных версий кладёт клип по-своему, поэтому после каждого шага сверяем звук с исходным. Вторая попытка осторожнее:
+   клип ложится за концом записи, где задеть нечего, и потом сдвигается в начало. */
+function ubur_over(src, name, why) {
+    var item = src.projectItem, whole = Number(src.end), frame = Number(src.timebase), want = ubur_sound(src), was = null;
+    var k, s, v, a, c, n, q, at, clips, nest, step, marks = null, good = null;
+    if (!want) { why.push("в исходной нет звука"); return null; }
+    try { was = [item.getInPoint().ticks, item.getOutPoint().ticks]; } catch (e) {}
+    for (k = 0; k < 2 && !good; k++) {
+        s = null; step = "копия";
+        try {
+            s = ubur_clone(src);
+            if (!s) throw "нет копии";
+            s.name = name;
+            ubur_show(s.sequenceID);
+            step = "картинка";
+            if (k) {
+                for (v = 0; v < s.videoTracks.numTracks; v++)
+                    for (c = 0; c < s.videoTracks[v].clips.numItems; c++) s.videoTracks[v].clips[c].setSelected(true, false);
+                s.unlinkSelection();
+            }
+            for (v = 0; v < s.videoTracks.numTracks; v++) {
+                clips = s.videoTracks[v].clips;
+                for (c = clips.numItems - 1; c >= 0; c--) clips[c].remove(false, false);
+                if (clips.numItems) throw "не убралась";
+            }
+            if (ubur_sound(s) !== want) throw "вместе с ней ушёл звук";
+            step = "вложение";
+            n = s.audioTracks.numTracks;
+            app.enableQE();
+            try { qe.project.getActiveSequence().addTracks(0, 0, 1, 1, n); } catch (e1) {}
+            try { item.clearInPoint(); item.clearOutPoint(); } catch (e2) {}
+            at = k ? (Math.ceil(whole / frame) + Math.round(UBUR_TPS / frame)) * frame : 0;
+            if (k) { try { marks = [src.getInPoint(), src.getOutPoint()]; src.setInPoint(0); src.setOutPoint(whole / UBUR_TPS); } catch (e8) {} }
+            try { s.overwriteClip(item, ubur_at(at), 0, s.audioTracks.numTracks > n ? n : 0); }
+            finally { if (marks) { try { src.setInPoint(Number(marks[0])); src.setOutPoint(Number(marks[1])); } catch (e9) {} marks = null; } }
+            for (a = 0; a < s.audioTracks.numTracks; a++) {
+                clips = s.audioTracks[a].clips;
+                for (c = clips.numItems - 1; c >= 0; c--) if (ubur_is(clips[c], item)) clips[c].remove(false, false);
+            }
+            nest = s.videoTracks[0].clips;
+            if (nest.numItems !== 1 || !ubur_is(nest[0], item)) throw "не легло на V1";
+            if (k) nest[0].move(ubur_at(-at));
+            nest = s.videoTracks[0].clips[0];
+            if (Math.abs(Number(nest.start.ticks)) > frame / 2 || Number(nest.end.ticks) < 0.97 * whole) throw "легло не целиком";
+            if (ubur_sound(s) !== want) throw "задело звук";
+            step = "пустые дорожки";
+            q = qe.project.getActiveSequence();
+            try { q.removeEmptyVideoTracks(); } catch (e3) {}
+            if (s.audioTracks.numTracks > n) { try { q.removeEmptyAudioTracks(); } catch (e4) {} }
+            nest = s.videoTracks[0].clips;
+            if (nest.numItems !== 1 || !ubur_is(nest[0], item)) throw "пропало вложение";
+            good = s;
+        } catch (e5) {
+            why.push((k + 1) + ": " + step + " — " + String(e5));
+            if (s) { try { ubur_show(src.sequenceID); app.project.deleteSequence(s); } catch (e6) {} }
+        }
+    }
+    if (was && Number(was[1]) - Number(was[0]) < 0.97 * whole) { try { item.setInPoint(was[0], 4); item.setOutPoint(was[1], 4); } catch (e7) {} }
+    return good;
+}
+
 function ubur_nested(clip) {
     var it = clip.projectItem;
     if (!it) return 0;
@@ -138,7 +223,37 @@ function ubur_multicam(seq) {
     var src = ubur_sourceOf(best.item);
     if (!src) return { name: best.item.name, missing: true };
     if (src.sequenceID === seq.sequenceID) return null;
-    return { id: src.sequenceID, name: src.name, zero: src.zeroPoint || "0", multicam: best.multicam, track: best.track, parts: best.parts };
+    return { id: src.sequenceID, name: src.name, zero: src.zeroPoint || "0", multicam: best.multicam, track: best.track, parts: best.parts,
+             whole: ubur_whole(seq, src, best.item), mixed: ubur_mixed(seq, src, best.item) };
+}
+
+// На таймлайне только вложение целиком, без резов и эффектов — тогда его можно собрать заново с отдельными дорожками звука
+function ubur_whole(seq, src, item) {
+    var v, c, a, clips, n = 0, clip = null, sec = UBUR_TPS;
+    for (v = 0; v < seq.videoTracks.numTracks; v++) {
+        clips = seq.videoTracks[v].clips;
+        for (c = 0; c < clips.numItems; c++) { n++; clip = clips[c]; }
+    }
+    if (n !== 1 || !ubur_is(clip, item) || clip.disabled) return false;
+    if (Number(clip.start.ticks) !== 0 || Math.abs(Number(clip.end.ticks) - Number(src.end)) > sec) return false;
+    if (Number(clip.inPoint.ticks) !== 0 && Number(clip.inPoint.ticks) !== Number(src.zeroPoint || 0)) return false;
+    try { if (clip.components.numItems > 2) return false; } catch (e) {}
+    for (a = 0; a < seq.audioTracks.numTracks; a++) {
+        clips = seq.audioTracks[a].clips;
+        for (c = 0; c < clips.numItems; c++) if (!ubur_is(clips[c], item)) return false;
+    }
+    return true;
+}
+
+// Звук на таймлайне — сведённый звук вложения, а внутри дорожек больше одной
+function ubur_mixed(seq, src, item) {
+    var a, c, clips, inner = 0, same = false;
+    for (a = 0; a < src.audioTracks.numTracks; a++) if (src.audioTracks[a].clips.numItems) inner++;
+    for (a = 0; a < seq.audioTracks.numTracks && !same; a++) {
+        clips = seq.audioTracks[a].clips;
+        for (c = 0; c < clips.numItems && !same; c++) same = ubur_is(clips[c], item);
+    }
+    return same && inner > 1;
 }
 
 // Что потеряется при обмене через XML: эффекты на клипах, титры, корректирующие слои
@@ -240,12 +355,14 @@ var ubur_do = {
         return { ok: true, id: s.sequenceID, name: s.name };
     },
 
-    // Копия секвенции (nest — новая секвенция, где исходная лежит одним мультикам-клипом)
+    // Копия секвенции (nest — новая секвенция, где исходная лежит одним мультикам-клипом, а под ним все её дорожки звука)
     copy: function (p) {
-        var src = ubur_show(p.id), before = ubur_ids(), s = null, name = ubur_name(p.name);
+        var src = ubur_show(p.id), before = ubur_ids(), s = null, name = ubur_name(p.name), why = [], split = false;
         if (p.save) { try { app.project.save(); } catch (e) {} }
         if (p.nest) {
-            s = ubur_nest(src, name);
+            s = ubur_over(src, name, why);
+            split = !!s;
+            if (!s) s = ubur_nest(src, name);
             if (!s) return ubur_fail("Premiere вложил в мультикам не всю запись. Снимите в исходной секвенции отметки входа и выхода (правой кнопкой по линейке → «Очистить вход и выход») и повторите. Исходная не тронута.");
         } else {
             src.clone();
@@ -261,7 +378,7 @@ var ubur_do = {
         app.enableQE();
         var q = qe.project.getActiveSequence();
         if (!q || q.name !== name) return ubur_fail("Не получилось перейти к копии секвенции. Исходная не тронута.");
-        return { ok: true, id: s.sequenceID, name: name };
+        return { ok: true, id: s.sequenceID, name: name, split: split, why: why.join("; "), zero: String(src.zeroPoint || "0"), sound: s.audioTracks.numTracks };
     },
 
     // Включить мультикам на вложенных клипах дорожки (до разрезания — куски унаследуют)

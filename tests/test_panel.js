@@ -142,6 +142,43 @@ const tests = {
     }
   },
 
+  async "под мультикамом остаются все дорожки звука; Premiere кладёт звук не туда — вторая попытка, не даёт вовсе — говорю"() {
+    const sound = s => JSON.stringify(s.a.map(t => t.row.map(c => [c.name, c.a, c.b, c.i])));
+    for (const over of ["ok", "wrong", "none", "отметки"]) {
+      const w = setup({ over });
+      if (over === "отметки") w.seq.seqMarks = [5, 9];
+      await w.core.read({}, null);
+      assert(w.seq.a.length > 1);
+      const was = print(w.seq), r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id);
+      assert.strictEqual(r.how, "multicam", over);
+      if (over === "none") { assert(s.a.length === 1 && /сведён в одну/.test(r.notes[0]), JSON.stringify(r.notes)); }
+      else { assert.strictEqual(sound(s), sound(w.seq), over); assert(s.v.length === 1 && !r.notes.length, JSON.stringify(r.notes)); assert(s.v[0].row.length === r.stats.cuts + 1 && s.v[0].row[0].a === 0); }
+      assert.strictEqual(print(w.seq), was);
+      assert.strictEqual(w.app.project.seqs.length, 2, "неудачные попытки убраны");
+      if (over === "отметки") assert.deepStrictEqual(w.seq.seqMarks, [5, 9]);
+      w.engine.stop();
+    }
+  },
+
+  async "вложили сами: целое вложение раскладывается с дорожками звука, порезанное — со словами, где их искать"() {
+    for (const whole of [true, false]) {
+      const w = setup(), pr = w.app.project, src = w.seq, e = new Seq(pr, "Монтаж", FR), v = new Track("V1"), a = new Track("A1"), end = Number(src.end);
+      const put = (x, y) => [v, a].forEach(t => t.row.push(new Clip({ name: src.name, projectItem: src.projectItem, a: x, b: y, i: x, mc: t === v })));
+      if (whole) put(0, end); else { put(0, 500 * FR); put(500 * FR, end); }
+      e.v = [v]; e.a = [a]; pr.seqs.push(e); pr.activeSequence = e; pr.save();
+      await w.core.read({}, null);
+      const want = planned(w.core.st.view, 1450), r = await w.core.cut(w.core.st.cfg, "multicam"), s = find(w, r.id);
+      assert(/^Монтаж — uBur/.test(s.name), s.name);
+      assert.strictEqual(s.a.length, whole ? src.a.length : 1);
+      if (whole) assert(!r.notes.length, JSON.stringify(r.notes)); else assert(/уже порезан/.test(r.notes[0]), JSON.stringify(r.notes));
+      const row = s.v[0].row; let bad = 0;
+      for (let f = 0; f < 1450; f++) if (row.find(c => c.a <= (f + 0.5) * FR && (f + 0.5) * FR < c.b).angle !== want[f]) bad++;
+      assert(bad <= 15, "ракурсы: " + bad);
+      assert(v.row.length === (whole ? 1 : 2) && a.row.length === v.row.length, "исходный монтаж не тронут");
+      w.engine.stop();
+    }
+  },
+
   async "готовый мультикам с вырезанными местами: ракурсы по времени исходной"() {
     const w = setup(), pr = w.app.project, e = new Seq(pr, "Монтаж", FR), t = new Track("V1"), src = w.seq;
     const part = (a, b, i) => t.row.push(new Clip({ name: src.name, projectItem: src.projectItem, a: a * FR, b: b * FR, i: i * FR, mc: true }));

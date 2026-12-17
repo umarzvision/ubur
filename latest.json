@@ -1,8 +1,8 @@
 {
- "version": "4.0.6",
- "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.6.zip",
- "sha256": "af72be614280d9e0d2049aa77c1e6d61a4739542c4d6aa5ed4c809b82ee8a4c0",
+ "version": "4.0.7",
+ "url": "https://raw.githubusercontent.com/umarzvision/ubur/main/releases/uBur_update_4.0.7.zip",
+ "sha256": "fd120797872541e187be01e71a7133c77ed01743a67f964539d0b05e037224c6",
  "setup": "https://github.com/umarzvision/ubur/raw/main/uBur_Setup.exe",
  "dmg": "https://github.com/umarzvision/ubur/raw/main/uBur.dmg",
- "notes": "Синхронизация: файлы можно добавлять частями — сначала видео, потом звук, выбранное больше не пропадает. Окно выбора папки открывается через сам Premiere, а если не открылось — uBur скажет почему. Новая кнопка «Очистить»."
+ "notes": "«Мультикам»: под ним теперь остаются все дорожки звука из исходной секвенции, а не одна сведённая. Лучшую выберете сами."
 }

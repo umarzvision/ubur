@@ -200,14 +200,15 @@
     }
 
     async function cutMulticam(cfg, say) {
-      var mc = st.info.multicam, track = mc ? mc.track : 0;
+      var mc = st.info.multicam, nest = !mc || mc.whole, track = nest ? 0 : mc.track;
       if (!st.info.file) throw new Error("Для мультикама проект должен быть обычным файлом .prproj. Сохраните проект или выберите «Слоями».");
       say("Делаю копию секвенции", 0.03);
-      var copy = await host("copy", { id: st.info.id, name: name(), nest: !mc, save: true });
+      var copy = await host("copy", { id: mc && nest ? mc.id : st.info.id, name: name(), nest: nest, save: true });
+      if (nest) log(copy.split ? "Звук под мультикамом — отдельными дорожками" + (copy.why ? " (со второй попытки: " + copy.why + ")" : "") : "⚠ Звук остался сведённым: " + copy.why);
       try {
         var on = await host("angleOn", { id: copy.id, track: track });
         if (!on.on) throw new Error("Premiere не включил мультикам на клипе. Включите его сами: правой кнопкой по клипу → Multi-Camera → Enable.");
-        var A = await ask("angles", { cfg: cfg, parts: on.parts, frame: on.frame, zero: mc ? mc.zero : "0" });
+        var A = await ask("angles", { cfg: cfg, parts: on.parts, frame: on.frame, zero: nest ? copy.zero : mc.zero });
         if (!A.pieces.length) throw new Error("План не совпал с мультикамом на таймлайне. Разберите секвенцию заново.");
         var done = 0, total = A.cuts.length || 1;
         var miss = await razor(copy.id, track, A.cuts, function (n) { done += n; say("Режу мультикам: " + done + " из " + total, 0.05 + 0.6 * done / total); });
@@ -221,6 +222,8 @@
           function (m, p) { say(m, 0.72 + 0.1 * p); });
         check();
         var notes = [];
+        if (nest && !copy.split && copy.sound) notes.push("Premiere не дал оставить звук отдельными дорожками — он сведён в одну. Нужны все — выберите «Слоями».");
+        if (!nest && mc.mixed) notes.push("Мультикам на таймлайне уже порезан, поэтому звук остался как был — сведённым. Все дорожки лежат внутри «" + mc.name + "»: откройте её и смонтируйте оттуда.");
         if (miss) notes.push("Premiere пропустил " + miss + " склеек из " + total + ": там остался соседний ракурс.");
         if (set.not_multicam) notes.push(set.not_multicam + " кусков без включённого мультикама — их ракурс не изменён.");
         var done2 = { id: copy.id, name: copy.name, stats: A.stats, checks: A.checks, notes: notes, how: "multicam", backup: set.backup };

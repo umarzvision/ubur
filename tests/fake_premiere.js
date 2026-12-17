@@ -48,6 +48,9 @@ class Clip {
   get start() { return { ticks: String(this.a), seconds: this.a / TPS }; }
   get end() { return { ticks: String(this.b), seconds: this.b / TPS }; }
   get inPoint() { return { ticks: String(this.i), seconds: this.i / TPS }; }
+  remove() { const t = this.track; t.row = t.row.filter(c => c !== this); }
+  move(t) { const d = Number(t.ticks); this.a += d; this.b += d; }
+  setSelected(x) { this.sel = x; }
   isMGT() { return this.graphic; }
   isAdjustmentLayer() { return false; }
   get components() {
@@ -56,7 +59,7 @@ class Clip {
   }
 }
 class Track {
-  constructor(name) { this.row = []; this.name = name; this.clips = list(() => this.row.sort((x, y) => x.a - y.a), "numItems"); }
+  constructor(name) { this.row = []; this.name = name; this.clips = list(() => { this.row.forEach(c => { c.track = this; }); return this.row.sort((x, y) => x.a - y.a); }, "numItems"); }
 }
 class Seq {
   constructor(pr, name, frame) {
@@ -74,6 +77,15 @@ class Seq {
   get end() { return String(Math.max(0, ...this.v.concat(this.a).flatMap(t => t.row.map(c => c.b)))); }
   getSettings() { return { videoFrameRate: { ticks: this.timebase }, videoDisplayFormat: 101 }; }
   setPlayerPosition(t) { this.player = Number(t); }
+  unlinkSelection() { return true; }
+  // Кладёт картинку и сведённый звук; на месте вставки прежнее затирается
+  overwriteClip(item, time, v, a) {
+    const o = this.pr.opts || {}, t0 = Number(time.ticks), m = item.marks || item.seq.seqMarks, len = m ? (m[1] - m[0]) * TPS : Number(item.seq.end);
+    if (o.over === "none") return false;
+    const at = o.over === "wrong" ? 0 : a;                               // Premiere положил звук не на ту дорожку
+    [this.v[v], this.a[at]].forEach(t => { t.row = t.row.filter(c => c.b <= t0 || c.a >= t0 + len); t.row.push(new Clip({ name: item.name, projectItem: item, a: t0, b: t0 + len, i: 0 })); });
+    return true;
+  }
   exportAsFinalCutProXML(p) { if (!this.xml) throw new Error("у тестовой секвенции нет XML"); fs.copyFileSync(this.xml, p); return true; }
   clone() {
     const s = new Seq(this.pr, this.name + " Copy", Number(this.timebase));
@@ -171,7 +183,7 @@ class Project {
 function make(opts) {
   opts = Object.assign({ razor: "ok", zero: 0 }, opts);
   const app = { version: "26.0.0", build: "72", log: [] };
-  app.project = new Project(app, opts.file);
+  app.project = new Project(app, opts.file); app.project.opts = opts;
   app.enableQE = () => {};
   app.open = [app.project];
   app.projects = list(() => app.open, "numProjects");
@@ -195,7 +207,7 @@ function make(opts) {
 
   const qe = { project: { getActiveSequence: () => {
     const s = app.project.activeSequence, frame = Number(s.timebase), fps = Math.round(TPS / frame);
-    return { name: s.name, getVideoTrackAt: i => {
+    return { name: s.name, addTracks: (nv, iv, na) => { while (na--) s.a.push(new Track("A")); }, removeEmptyVideoTracks: () => { s.v = s.v.filter(t => t.row.length); }, removeEmptyAudioTracks: () => { s.a = s.a.filter(t => t.row.length); }, getVideoTrackAt: i => {
       const t = s.v[i], row = () => t.row.sort((a, b) => a.a - b.a);
       const items = () => { let at = 0; const r = []; row().forEach(c => { if (c.a > at) r.push({ type: "Empty" }); r.push(wrap(c)); at = c.b; }); return r; };
       const wrap = c => ({ type: "Clip", name: c.name, canDoMulticam: () => !!(c.projectItem && c.projectItem.seq), get multicamEnabled() { return c.mc; }, setMulticam: v => { if (opts.noMulticam) return false; c.mc = v; return true; } });
