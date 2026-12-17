@@ -9,6 +9,7 @@ Project держит разобранную секвенцию и всё, что
   split  {"A1": 2}                                   на одном микрофоне говорят несколько человек
   cams   {"V1": "wide", "V2": "S1", "V3": "S1+S2", "V4": "ignore"}; "all" — оператор ведёт того, кто говорит,
          "S1/S3/S4" — ведёт одного из этих троих
+  seen   [[12.0, 15.0, 0]]                           один микрофон на всех: где по губам видно, кто говорит (секунды и номер человека с 0)
   names  ["Ведущий", "Гость"]
   style  calm | normal | lively | reels              характер
   tempo  -1…1                                        реже или чаще резать, чем обычно для этого характера
@@ -55,7 +56,7 @@ _PLAIN = set("""rec record recorder zoom dji tx rx mic mics mix lav lavalier aud
 wav mp3 new file untitled tascam sony rode wireless boom take scene cam camera video clip ext int input out line voice untagged sync copy final edit
 img mvi dsc gopro iphone android recording memo day part podcast interview speech studio default
 петличка петлички петля микрофон микрофоны мик звук аудио запись дорожка трек канал рекордер диктофон левый правый новый новая копия общий зал подкаст
-интервью видео камера клип голос речь эфир съемка съёмка часть дубль спикер""".split())
+интервью видео камера клип голос речь эфир съемка съёмка часть дубль спикер drift corrected""".split())
 
 
 def person_name(file: str) -> str:
@@ -222,13 +223,16 @@ class Project:
         if not own:
             raise ProjectError("Не выбран ни один микрофон. Отметьте, на каких дорожках слышно людей.")
         sens = float(cfg.get("sens", 0.5) or 0)
-        sig = (tuple(own), n, round(sens, 2))
+        seen = [(float(a), float(b), int(k)) for a, b, k in cfg.get("seen") or []]
+        if {k for _, _, k in seen} != set(range(n)):               # примеры не на столько людей — не годятся
+            seen = []
+        sig = (tuple(own), n, round(sens, 2), len(seen))
         if self._voice_sig == sig and self._voices is not None:
             return self._voices
         if len(own) > 1 or n == 1:
             v = voice.separate([self.levels[m] for m in own], sens)
         else:
-            v = _split_one(self.levels[own[0]], n, sens)
+            v = _split_one(self.levels[own[0]], n, sens, seen)
         v.ids = own if len(own) == n else own * n
         self._voices, self._voice_sig = v, sig
         return v
@@ -272,6 +276,22 @@ class Project:
         except media.MediaError as e:
             res = {f"V{c}": {"role": "", "sure": 0.0, "why": str(e)} for c in cams}
         return res
+
+    def by_lips(self, cfg: dict, progress: Progress = None, cancel=None) -> Tuple[List[Tuple[float, float, int]], int]:
+        """Микрофон один, а крупных камер несколько: по губам находим примеры, где чей голос. И сколько таких камер."""
+        cams = [c["index"] for c in self.cams if c["kind"] == "camera" and not c["offline"]]
+        say = progress or (lambda m, p: None)
+        try:
+            views = faces.survey(self.tl, cams, cancel=cancel)
+            near = [c for c in cams if views[c].seen >= 0.34 and views[c].faces < 1.5 and views[c].size >= 0.16]
+            if len(near) < 2:
+                return [], 0
+            got = faces.speakers(self.tl, near, self.voices(cfg).on[0], 12 * len(near),
+                                 progress=lambda p: say("Микрофон один на всех. Учу голоса по губам", p), cancel=cancel)
+        except (faces.NoFaces, media.MediaError):
+            return [], 0
+        mine = [c for c in near if sum(q[2] == c for q in got) >= 2]
+        return [(round(a, 2), round(b, 2), mine.index(c)) for a, b, c in got if c in mine] if len(mine) > 1 else [], len(near)
 
     def guess_cams(self, found: Dict[str, dict], K: int) -> Dict[str, str]:
         """Роли всем камерам: что узнали — ставим, остальное раскладываем по порядку дорожек (панель попросит проверить)."""
@@ -413,10 +433,10 @@ def _fit(x: np.ndarray, n: int) -> np.ndarray:
     return x[:n] if len(x) >= n else np.concatenate([x, np.zeros(n - len(x), x.dtype)])
 
 
-def _split_one(level: np.ndarray, n: int, sens: float) -> Voices:
+def _split_one(level: np.ndarray, n: int, sens: float, seen: Sequence[Tuple[float, float, int]] = ()) -> Voices:
     """Один микрофон на всех: речь целиком находим обычным способом, а чья она — по тембру."""
     v = voice.separate([level], sens)
-    lab = voice.split_by_timbre(level, n)
+    lab = voice.split_by_examples(level, seen, n) if seen else voice.split_by_timbre(level, n)
     lab = _fit(lab, v.on.shape[1])
     on = np.zeros((n, v.on.shape[1]), bool)
     for k in range(n):
@@ -732,11 +752,17 @@ def auto(pr: Project, progress: Progress = None, cancel=None, cfg: Optional[dict
     own, n = pr.people(cfg)
     if len(own) == 1 and not cfg.get("split"):                          # микрофон один, а людей в кадре больше
         seen = max([int(round(d.get("faces") or 0)) for d in who.values()] + [1])
-        if seen > 1:
+        taught, near = pr.by_lips(cfg, progress, cancel)
+        seen = max(seen, near)                                     # губ не видно — хотя бы столько голосов, сколько крупных камер
+        if taught:
+            cfg["split"], cfg["seen"] = {own[0]: len({k for _, _, k in taught})}, taught
+            who = pr.who(cfg, progress, cancel)
+            n = pr.people(cfg)[1]
+        elif seen > 1:
             cfg["split"] = {own[0]: min(4, seen)}
             who = pr.who(cfg, progress, cancel)
             n = seen
-    cfg["cams"], cfg["cams_by"] = pr.guess_cams(who, n), "who3"
+    cfg["cams"], cfg["cams_by"] = pr.guess_cams(who, n), "who4"
     if not cfg.get("names"):
         got = [person_name(next((m["name"] for m in pr.mics if m["id"] == i), "")) for i in own] if len(own) == n else []
         cfg["names"] = [x if x and got.count(x) == 1 else "" for x in got] + [""] * (n - len(got))

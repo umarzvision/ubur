@@ -164,8 +164,9 @@ const tests = {
   async "мультикам не включается — понятная ошибка, проект не закрывался"() {
     const w = setup({ noMulticam: true });
     await w.core.read({}, null);
-    await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /Multi-Camera/);
-    assert(!w.app.reopened && w.app.project.seqs.length === 1);
+    const r = await w.core.cut(w.core.st.cfg, "multicam");
+    assert(/Multi-Camera/.test(r.notes[0]) && r.layout === "layers" && find(w, r.id), JSON.stringify(r.notes));
+    assert(!w.app.reopened && w.app.project.seqs.length === 2, "исходная и монтаж слоями, недоделки нет");
     w.engine.stop();
   },
 
@@ -174,17 +175,30 @@ const tests = {
     await w.core.read({}, null);
     const real = w.engine.call;
     w.engine.call = (c, a, s) => (c === "patch" ? real("patch", Object.assign({}, a, { seq: "нет такой" }), s) : real(c, a, s));
-    await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /секвенции/);
+    const r = await w.core.cut(w.core.st.cfg, "multicam");
+    assert(/секвенции/.test(r.notes[0]) && r.layout === "layers" && find(w, r.id), JSON.stringify(r.notes));
     assert(!w.app.reopened && w.app.project.path === w.pr);
-    assert.strictEqual(w.app.project.seqs.length, 1);
+    assert.strictEqual(w.app.project.seqs.length, 2);
+    w.engine.stop();
+  },
+
+  async "мультикам не получился — тот же монтаж собирается слоями"() {
+    const w = setup(), call = w.engine.call;
+    await w.core.read({}, null);
+    w.engine.call = function (c) { return c === "patch" ? Promise.reject(new Error("Незнакомое устройство файла проекта")) : call.apply(w.engine, arguments); };
+    const r = await w.core.cut(w.core.st.cfg, "multicam");
+    assert(find(w, r.id) && r.stats.cuts > 3 && /слоями.*Незнакомое/.test(r.notes[0]), JSON.stringify(r.notes));
+    assert.strictEqual(w.app.project.seqs.length, 2, "недоделка убрана");
+    assert(!w.app.dead);
     w.engine.stop();
   },
 
   async "новый файл не открылся или не записался — проект или готовый монтаж остаётся открытым"() {
     let w = setup({ noOpen: p => /временный/.test(p) });
     await w.core.read({}, null);
-    await assert.rejects(w.core.cut(w.core.st.cfg, "multicam"), /не тронут/);
-    assert(!w.app.dead && w.app.project.path === w.pr && w.app.project.seqs.length === 1);
+    const r = await w.core.cut(w.core.st.cfg, "multicam");
+    assert(/не тронут/.test(r.notes[0]) && r.layout === "layers" && find(w, r.id), JSON.stringify(r.notes));
+    assert(!w.app.dead && w.app.project.path === w.pr && w.app.project.seqs.length === 2);
     w.engine.stop();
     w = setup({ noCopy: true });
     await w.core.read({}, null);

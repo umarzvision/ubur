@@ -116,7 +116,17 @@
       st.cfg = cfg;
       var now = await host("active"), r;
       if (now.project !== st.info.project) throw new Error("Открыт другой проект. Вернитесь в прежний или разберите секвенцию заново.");
-      if (layout === "multicam") r = await cutMulticam(cfg, say);
+      if (layout === "multicam") {
+        try { r = await cutMulticam(cfg, say); }
+        catch (e) {
+          if (stopped || e.keep || st.info.multicam) throw e;      // иначе не оставляем человека с пустыми руками
+          log("Мультикам не получился: " + e.message);
+          say("Мультикам не получился. Собираю слоями", 0.3);
+          layout = "layers";
+          r = st.info.effects || st.info.titles ? (cfg.cut_pauses ? await cutXML(cfg, layout, say) : await cutNative(cfg, say)) : await cutXML(cfg, layout, say);
+          r.notes.unshift("Мультикам не получился, поэтому собрал тот же монтаж слоями. Причина: " + e.message);
+        }
+      }
       else if (layout === "layers" && (st.info.effects || st.info.titles) && !cfg.cut_pauses) r = await cutNative(cfg, say);
       else r = await cutXML(cfg, layout, say);
       r.back = st.info.id; r.layout = layout;

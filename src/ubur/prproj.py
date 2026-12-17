@@ -42,13 +42,13 @@ class _Index:
 
     def __init__(self, xml: bytes):
         self.xml = xml
-        self.at: Dict[bytes, Tuple[bytes, int]] = {}
+        self.at: Dict[bytes, List[Tuple[bytes, int]]] = {}       # номер бывает общим у объектов разных видов (старые проекты, столбцы панели)
         for m in _OBJ.finditer(xml):
-            self.at.setdefault(m.group(2), (m.group(1), m.start()))
+            self.at.setdefault(m.group(2), []).append((m.group(1), m.start()))
 
     def span(self, oid: bytes, tag: Optional[bytes] = None) -> Tuple[int, int]:
-        t = self.at.get(oid)
-        if not t or (tag and t[0] != tag):
+        t = next((q for q in self.at.get(oid, ()) if tag is None or q[0] == tag), None)
+        if not t:
             raise KeyError(oid)
         end = self.xml.find(b"</" + t[0] + b">", t[1])
         if end < 0:
@@ -72,17 +72,19 @@ def _pieces(ix: _Index, seq_id: str, track: int) -> List[dict]:
     except KeyError:
         raise ProjectFileError("В сохранённом проекте нет новой секвенции")
     group = None
-    for ref in re.findall(rb"<Second ObjectRef=\"(\d+)\"", seq):
-        if ix.at.get(ref, (b"",))[0] == b"VideoTrackGroup":
-            group = ix.body(ref)
+    for ref in re.findall(rb"<Second Object(?:U)?Ref=\"([^\"]+)\"", seq):
+        try:
+            group = ix.body(ref, b"VideoTrackGroup")
             break
+        except KeyError:
+            continue
     if group is None:
         raise ProjectFileError("Незнакомое устройство файла проекта (нет видеодорожек)")
-    uid = _one(rb"<Track Index=\"%d\" ObjectURef=\"([^\"]+)\"" % track, group)
+    uid = _one(rb"<Track Index=\"%d\" Object(?:U)?Ref=\"([^\"]+)\"" % track, group)
     if uid is None:
         raise ProjectFileError(f"В секвенции нет дорожки V{track + 1}")
     res = []
-    for ref in re.findall(rb"<TrackItem Index=\"\d+\" ObjectRef=\"(\d+)\"", ix.body(uid)):
+    for ref in re.findall(rb"<TrackItem Index=\"\d+\" ObjectRef=\"(\d+)\"", ix.body(uid, b"VideoClipTrack")):
         try:
             item = ix.body(ref, b"VideoClipTrackItem")
             sub = ix.body(_one(rb"<SubClip ObjectRef=\"(\d+)\"", item) or b"", b"SubClip")
@@ -90,11 +92,30 @@ def _pieces(ix: _Index, seq_id: str, track: int) -> List[dict]:
             clip = ix.body(vid, b"VideoClip")
         except KeyError:
             continue
+        tag = b"VideoClip"
+        if b"<IsMulticam>" not in clip:                          # старый Premiere держит ракурс не в клипе, а в его источнике
+            src = _one(rb"<Source ObjectRef=\"(\d+)\"", clip) or b""
+            try:
+                clip, vid, tag = ix.body(src, b"VideoSequenceSource"), src, b"VideoSequenceSource"
+            except KeyError:
+                pass
         sel = _one(rb"<SelectedTrackIndex>(\d+)<", clip)
         res.append({"start": int(_one(rb"<Start>(-?\d+)<", item) or 0), "end": int(_one(rb"<End>(-?\d+)<", item) or 0),
-                    "clip": vid, "angle": int(sel) if sel is not None else None,
+                    "clip": vid, "tag": tag, "angle": int(sel) if sel is not None else None,
                     "multicam": b"<IsMulticam>true</IsMulticam>" in clip})
     return res
+
+
+def anatomy(path: str, seq_id: str) -> str:
+    """Как устроена секвенция в файле — в журнал, если файл не разобрался. Имён и путей тут нет."""
+    try:
+        ix = _Index(read(path)[0])
+        seq = ix.body(seq_id.encode())
+        i = seq.find(b"<TrackGroups")
+        refs = re.findall(rb"Object(?:U)?Ref=\"([^\"]+)\"", seq[i:i + 900])
+        return seq[i:i + 900].decode("utf-8", "replace") + "\n" + str({r.decode(): [t.decode() for t, _ in ix.at.get(r, [])] for r in refs})
+    except Exception as e:                                        # noqa: BLE001
+        return repr(e)
 
 
 def read_angles(path: str, seq_id: str, track: int) -> List[dict]:
@@ -126,7 +147,7 @@ def set_angles(path: str, seq_id: str, track: int, want: Sequence[Sequence[int]]
         done += 1
         if p["angle"] == angle:
             continue
-        a, b = ix.span(p["clip"], b"VideoClip")
+        a, b = ix.span(p["clip"], p["tag"])
         m = re.compile(rb"<SelectedTrackIndex>\d+</SelectedTrackIndex>").search(xml, a, b)
         new = b"<SelectedTrackIndex>%d</SelectedTrackIndex>" % angle
         if m:

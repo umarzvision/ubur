@@ -243,6 +243,58 @@ def lips(tl: Timeline, cams: Sequence[int], on: np.ndarray, views: Dict[int, Cam
         list(ex.map(one, cams))
 
 
+def speakers(tl: Timeline, cams: Sequence[int], on: np.ndarray, want: int = 36, length: float = 3.0,
+             progress: Optional[Callable[[float], None]] = None, cancel=None) -> List[Tuple[float, float, int]]:
+    """Микрофон один на всех, зато у каждого своя камера. Смотрим короткие места по всей записи: у кого шевелятся губы, тот и говорит.
+    Возвращает [(начало, конец, камера)]. Где спорно — молчим."""
+    n = int(length * RATE)
+    cover = np.zeros(len(on), int)
+    for ci in cams:
+        for a, b in tl.vtrack(ci).coverage():
+            cover[int(a / tl.fps * RATE):int(b / tl.fps * RATE)] += 1
+    c = np.concatenate([[0], np.cumsum(on & (cover == max(1, cover.max())))])
+    talk = (c[n:] - c[:-n]) / n if len(on) > n else np.zeros(0)
+    good, times = np.flatnonzero(talk > 0.85), []
+    for i in good[np.linspace(0, len(good) - 1, want).astype(int)] if len(good) else []:
+        if not times or i / RATE - times[-1] > length:
+            times.append(float(i) / RATE)
+    done, lock = [0], threading.Lock()
+
+    def one(q) -> float:
+        ci, t = q
+        if cancel is not None and cancel.is_set():
+            raise media.Cancelled()
+        src, m = source_at(tl.vtrack(ci), t), []
+        if src:
+            lm = Landmarker(2, True)
+            try:
+                for ts, rgb in media.read_frames(src[0], src[1], length * src[2], 12.5, 480, cancel=cancel):
+                    f = lm(rgb, int(ts * 1000))
+                    if f:
+                        m.append(max(f[0]["mouth"], 0.25 * f[0].get("jaw", 0)))
+            finally:
+                lm.close()
+        with lock:
+            done[0] += 1
+            if progress:
+                progress(done[0] / (len(times) * len(cams)))
+        x = np.array(m)
+        return float(np.sqrt(np.mean((x - smooth(x, 9)) ** 2))) if len(m) >= 15 else 0.0
+    with ThreadPoolExecutor(max_workers=threads()) as ex:
+        got = np.array(list(ex.map(one, [(ci, t) for t in times for ci in cams]))).reshape(len(times), len(cams))
+    if not len(times):
+        return []
+    usual = np.median(got, axis=0)                                # у одного лицо крупнее, у другого усы: мерка у каждой камеры своя
+    peak = np.maximum(np.percentile(got, 90, axis=0), 0.004)
+    res = []
+    for t, row in zip(times, got):
+        r = row / peak
+        k = int(r.argmax())
+        if row[k] >= 0.004 and r[k] >= 0.4 and r[k] >= 1.5 * np.sort(r)[-2] and row[k] >= 1.15 * min(usual[k], peak[k] / 1.2):
+            res.append((t, t + length, int(cams[k])))
+    return res
+
+
 def assign(views: Dict[int, CamView], K: int) -> Tuple[Dict[int, str], Dict[int, float]]:
     """Роли камер: wide | S1 | S1+S2 | all (оператор ведёт того, кто говорит) и уверенность 0..1."""
     role, sure = {}, {}

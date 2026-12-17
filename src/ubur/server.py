@@ -91,13 +91,15 @@ class Engine:
     def prepare(self, q, say, cancel) -> dict:
         """Разобраться во всём без человека — или вспомнить, как настроили в прошлый раз."""
         pr, saved = self.need(), q.get("cfg")
+        if saved and pr.people(dict(saved))[1] < 2 and saved.get("cams_by") != "who4":
+            saved = None                                        # прежние версии не умели услышать нескольких людей в одном микрофоне
         if saved and any(saved.get("mics", {}).values()):
             ids = [m for m in saved["mics"] if any(x["id"] == m and x["kind"] != "offline" for x in pr.mics) and saved["mics"][m]]
             pr.listen(ids, say, cancel)
             pr.sort_mics(ids)
             if pr.people(saved)[0] and any(v not in ("", "ignore", None) for v in (saved.get("cams") or {}).values()):
                 w = pr.who(saved, say, cancel)                  # из кэша — мгновенно; настройки прежних версий не знали, кто когда в кадре
-                if not saved.get("cams_by") == "who3":
+                if saved.get("cams_by") not in ("who3", "who4"):
                     saved["cams"], saved["cams_by"] = pr.guess_cams(w, pr.people(saved)[1]), "who3"
                 self.cfg = saved
                 return {"cfg": saved, "mics": {}, "who": w, "people": pr.people(saved)[1], "recalled": True}
@@ -164,7 +166,11 @@ class Engine:
         dst = prproj.backup(q["project"], q.get("backup") or os.path.join(os.path.dirname(q["project"]), "uBur", "копии проекта"), 5)
         say("Вписываю ракурсы", 0.5)
         fresh = os.path.splitext(q["project"])[0] + " (uBur, временный).prproj"
-        r = prproj.set_angles(q["project"], q["seq"], int(q["track"]), [(int(a), int(b), int(c)) for a, b, c in q["pieces"]], out=fresh)
+        try:
+            r = prproj.set_angles(q["project"], q["seq"], int(q["track"]), [(int(a), int(b), int(c)) for a, b, c in q["pieces"]], out=fresh)
+        except prproj.ProjectFileError:
+            log("устройство секвенции в файле проекта:\n" + prproj.anatomy(q["project"], q["seq"]))
+            raise
         r["backup"], r["fresh"] = dst, fresh
         return r
 

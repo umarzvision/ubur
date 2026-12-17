@@ -501,3 +501,39 @@ def split_by_timbre(level: np.ndarray, K: int, seed: int = 1) -> np.ndarray:
     first = (((F - F[idx].mean(axis=0)) / (F[idx].std(axis=0) + 0.3))[:, None] - lab0[None]).__pow__(2).sum(axis=2).argmin(axis=1)
     lab, _, _ = _who(x[None], noise[None], first, loud, K)
     return np.where(lab < 0, first, lab).astype(np.int16)
+
+
+def split_by_examples(level: np.ndarray, examples: Sequence[Tuple[float, float, int]], K: int, rounds: int = 4) -> np.ndarray:
+    """То же, но с учителем: examples — (начало, конец, чей голос), где говорящего увидели по губам. (T,) номера голосов с 0."""
+    x = np.where(np.isnan(level), FLOOR, level).astype(np.float32)
+    noise, T = _noise(level), len(x)
+    pw = np.power(10.0, x / 10)
+    loud = 10 * np.log10(smooth(pw.sum(axis=1), 5) + 1e-12) - 10 * np.log10(np.power(10.0, noise / 10).sum(axis=1)) > 9
+    k = 15
+    m = np.maximum(10 * np.log10(smooth(pw, k) + 1e-12), noise + 1.0)
+    F = (m - m.mean(axis=1, keepdims=True)).astype(np.float32)
+    fixed = np.full(T, -1, np.int16)
+    for a, b, c in examples:
+        fixed[int(a * RATE):int(b * RATE)] = c
+    fixed[~loud] = -1
+    lab = fixed.copy()
+    for r in range(rounds):
+        idx = [np.flatnonzero(lab == c) for c in range(K)]
+        if min(len(i) for i in idx) < RATE:
+            break
+        idx = [i[::max(1, len(i) // 30000)] for i in idx]
+        mu = np.stack([F[i].mean(axis=0) for i in idx]).astype(np.float64)
+        Sw = sum((F[i] - mu[c]).T @ (F[i] - mu[c]) / len(i) for c, i in enumerate(idx)) / K
+        Sw += np.eye(F.shape[1]) * (0.05 * np.trace(Sw) / F.shape[1] + 0.1)
+        iS = np.linalg.inv(Sw)
+        g = np.stack([F @ (iS @ mu[c]) - 0.5 * mu[c] @ iS @ mu[c] for c in range(K)])
+        g = np.clip(g - g.max(axis=0), -8, 0) * loud / (k * 0.55)
+        for c in range(K):                                        # увиденное своими глазами не переучиваем
+            g[:, fixed == c] = -1.0
+            g[c, fixed == c] = 0.0
+        lab = np.where(loud, _viterbi(g, 4.0), -1)
+    else:
+        r = rounds
+    if r == 0:
+        return split_by_timbre(level, K)
+    return _viterbi(g, 4.0).astype(np.int16)

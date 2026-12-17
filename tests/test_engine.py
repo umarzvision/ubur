@@ -247,6 +247,37 @@ def test_angles(tmp_path):
     assert os.path.getsize(b[0]) == os.path.getsize(p)
 
 
+def test_angles_when_numbers_repeat(tmp_path):
+    """В старых проектах один номер носят разные объекты: столбец панели проекта и дорожка. И ссылки бывают в другом порядке."""
+    p = str(tmp_path / "a.prproj")
+    was = fake_project(p)
+    nums = sorted(set(re.findall(r'ObjectID="(\d+)"', was)))
+    junk = "".join(f'<TimecodeColumn ObjectID="{n}" ClassID="x" Version="1"><Name>c</Name></TimecodeColumn>' for n in nums)
+    i = was.index("<", was.index("<PremiereData") + 5)
+    with gzip.open(p, "wb") as fh:
+        fh.write((was[:i] + junk + was[i:]).encode("utf-8"))
+    r = prproj.set_angles(p, "5f-uid", 0, [(0, 1000, 2), (1000, 2000, 1), (2000, 3000, 3)])
+    assert r["set"] == 3 and [x["angle"] for x in prproj.read_angles(p, "5f-uid", 0)] == [2, 1, 3]
+    assert isinstance(prproj.anatomy(p, "5f-uid"), str)
+
+
+def test_one_mic_taught_by_lips():
+    """Микрофон один на троих, а по губам кое-где видно, кто говорит."""
+    rng = np.random.default_rng(2)
+    T, B = 120 * 50, 11
+    who = np.repeat(rng.integers(0, 3, T // 200), 200)
+    tone = rng.normal(0, 5, (3, B))
+    lv = -35 + tone[who] + rng.normal(0, 3, (T, B))
+    lv[::200] = -70
+    lv[np.arange(T) % 200 < 25] = -72 + rng.normal(0, 1, (int((np.arange(T) % 200 < 25).sum()), B))
+    ex = [(t + 0.6, t + 3.6, int(who[int(t * 50) + 60])) for t in range(0, 60, 4)]
+    lab = voice.split_by_examples(lv.astype(np.float32), ex, 3)
+    say = np.arange(T) % 200 >= 40
+    assert (lab[say] == who[say]).mean() > 0.95
+    v = project._split_one(lv.astype(np.float32), 3, 0.5, ex)
+    assert v.n == 3
+
+
 def test_angles_refuse_to_spoil(tmp_path):
     p = str(tmp_path / "a.prproj")
     fake_project(p)
